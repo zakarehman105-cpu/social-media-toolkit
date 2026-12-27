@@ -53,7 +53,8 @@ def cookie_header_for(host_suffix):
 
 def ydl_opts(extra=None):
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
-            "socket_timeout": 30, "retries": 2}
+            "socket_timeout": 30, "retries": 2,
+            "extractor_args": {"youtube": {"player_client": ["android_vr","ios","tv","web_safari","mweb"]}}}
     if COOKIES_PATH: opts["cookiefile"] = COOKIES_PATH
     if extra: opts.update(extra)
     return opts
@@ -82,7 +83,7 @@ try:
 except Exception:
     ENCODERS = ""
 
-app = FastAPI(title="Social Media Media Toolkit", version="5.0.0")
+app = FastAPI(title="Social Media Media Toolkit", version="6.0.0")
 jobs, files, job_procs = {}, {}, {}
 rate = defaultdict(deque)
 
@@ -246,6 +247,44 @@ def rednote_adapter(url):
     else: out["content_type"] = "login_required"
     return out
 
+
+def bilibili_adapter(url):
+    """Bilibili public-API fallback (no login): view + playurl endpoints.
+    Returns formats list or None. Quality tiers above public limits stay
+    unavailable without an account, exactly as Bilibili serves them."""
+    m = re.search(r"(BV[0-9A-Za-z]+)", url)
+    if not m: return None
+    bvid = m.group(1)
+    hdr = {"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+           "Referer":"https://www.bilibili.com/"}
+    def get(u):
+        req = urllib.request.Request(u, headers=hdr)
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.loads(r.read().decode("utf-8","ignore"))
+    try:
+        view = get(f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}")
+        data = view.get("data") or {}
+        cid = data.get("cid"); title = data.get("title")
+        if not cid: return None
+        play = get(f"https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&qn=116&fnval=4048&fourk=1")
+        dash = (play.get("data") or {}).get("dash") or {}
+        formats = []
+        for v in dash.get("video") or []:
+            formats.append({"format_id":f"bili-v{v.get('id')}","label":None,"ext":"mp4",
+                "width":v.get("width"),"height":v.get("height"),"fps":v.get("frameRate"),
+                "filesize":None,"has_video":True,"has_audio":False,
+                "vcodec":v.get("codecs"),"acodec":None,"abr":None,
+                "tbr":(v.get("bandwidth") or 0)//1000 or None,"vbr":(v.get("bandwidth") or 0)//1000 or None,
+                "quality":f"{v.get('height')}p" if v.get("height") else None,"direct_url":v.get("baseUrl")})
+        audios = dash.get("audio") or []
+        best_audio = max(audios, key=lambda a: a.get("bandwidth") or 0, default=None)
+        if not formats: return None
+        return {"title":title,"duration":data.get("duration"),
+                "thumbnail":data.get("pic"),"formats":formats,
+                "audio_url":(best_audio or {}).get("baseUrl")}
+    except Exception:
+        return None
+
 def classify_error(msg, pname):
     m = (msg or "").lower()
     if "no video formats" in m:
@@ -398,6 +437,16 @@ def analyze(body:UrlIn):
             vid=youtube_id(url)
             thumbs=[{"url":f"https://i.ytimg.com/vi/{vid}/{n}.jpg","label":n} for n in ("maxresdefault","hqdefault","mqdefault")]
         extra = {}
+        if pid == "bilibili":
+            ba = bilibili_adapter(url)
+            if ba:
+                fmts = ba.pop("formats"); audio_url = ba.pop("audio_url", None)
+                fmts.sort(key=lambda f: ((f["height"] or 0),(f["tbr"] or 0)), reverse=True)
+                if fmts: fmts[0]["recommended"] = True
+                return {"platform":pname,"capabilities":_info["capabilities"],"resolved_url":url,
+                        "title":ba["title"],"duration":ba["duration"],"formats":fmts,
+                        "thumbnails":[{"url":ba["thumbnail"]}] if ba.get("thumbnail") else [],
+                        "note":"Formats via Bilibili public API (no login). Higher tiers may need an account."}
         if pid == "xiaohongshu":
             ad = rednote_adapter(url); extra = {"rednote": ad}
             if ad["content_type"] == "image":
