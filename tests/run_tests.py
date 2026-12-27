@@ -92,6 +92,18 @@ jid=r.json()["job_id"]; time.sleep(0.3)
 d=c.delete(f"/api/jobs/{jid}").json(); time.sleep(1)
 check("job cancel", d["status"]=="cancelled" and c.get(f"/api/jobs/{jid}").json()["status"]=="cancelled")
 
+# --- v3: RedNote short links, share text, quality ranking ---
+for url in ("https://xhslink.com/o/37QSRsQS2r0","https://xhslink.cn/abc","https://www.rednote.com/discovery/item/123"):
+    d=c.post("/api/detect",json={"url":url}).json()
+    check(f"detect RedNote {url.split('/')[2]}", d.get("id")=="xiaohongshu", str(d.get("id")))
+d=c.post("/api/detect",json={"url":"Copy this link https://xhslink.com/o/37QSRsQS2r0 to open RedNote"}).json()
+check("share-text URL extraction", d.get("id")=="xiaohongshu")
+r=c.post("/api/analyze",json={"url":"https://xhslink.com/o/37QSRsQS2r0"})
+body=r.json()
+check("RedNote short link not 'unsupported'", "Unsupported URL" not in str(body.get("detail","")) and body.get("platform","").startswith("RedNote"),
+      str(body)[:200])
+check("RedNote resolved to post URL", "discovery/item/" in str(body.get("resolved_url","")), str(body.get("resolved_url"))[:120])
+
 failed=[n for n,ok,_ in results if not ok]
 print(f"\n{len(results)-len(failed)}/{len(results)} passed" + (f" — FAILED: {failed}" if failed else ""))
 sys.exit(1 if failed else 0)

@@ -43,12 +43,14 @@ $("#analyzeBtn").onclick=async()=>{
     lastUrl=url;setStatus(st,`Found on ${d.platform}.`,"ok");
     const rows=d.formats.map((f,i)=>`<tr><td><input type="radio" name="fmt" value="${f.format_id}" ${i===0?"checked":""}></td>
       <td><b>${f.quality||(f.height?f.height+"p":(f.has_video?"Video":"Audio"))}</b> ${f.width?f.width+"×"+f.height:""}${f.fps?" · "+f.fps+" fps":""}</td>
-      <td>${(f.ext||"").toUpperCase()}</td><td>${f.has_video&&f.has_audio?"Video + audio":f.has_video?"Video (audio merged)":"Audio only"}</td>
-      <td>${fmtSize(f.filesize)}</td></tr>`).join("");
+      <td>${(f.ext||"").toUpperCase()}${f.vcodec?" · "+f.vcodec.split(".")[0]:""}${f.dynamic_range&&f.dynamic_range!=="SDR"?" · "+f.dynamic_range:""}</td>
+      <td>${f.tbr?Math.round(f.tbr)+" kbps":"—"}</td>
+      <td>${f.has_video&&f.has_audio?"Video + audio":f.has_video?"Video (best audio merged)":"Audio only"}</td>
+      <td>${fmtSize(f.filesize)}${f.recommended?' <span class="badge on">★ Best quality</span>':""}</td></tr>`).join("");
     box.innerHTML=`${d.thumbnail?`<img class="resultimg" src="${d.thumbnail}" alt="">`:""}
       <h3>${d.title||"Untitled"}</h3><p class="fine">${d.platform}${d.uploader?" · "+d.uploader:""} · Duration ${fmtDur(d.duration)}</p>
       ${d.note?`<p class="fine">${d.note}</p>`:""}
-      <table><tr><th></th><th>Quality (actual)</th><th>Format</th><th>Streams</th><th>Size</th></tr>${rows}</table>
+      <table><tr><th></th><th>Quality (actual)</th><th>Format · Codec</th><th>Bitrate</th><th>Streams</th><th>Size</th></tr>${rows}</table>
       <div class="row"><button class="primary" id="dlBtn">Download selected</button>
       <button class="ghost" id="dlAudioBtn">Download audio only</button></div>
       <div id="dlStatus" class="status"></div><div class="progress hidden" id="dlProg"><div id="dlBar" style="height:100%;width:0;background:var(--accent2)"></div></div><div id="dlResult"></div>

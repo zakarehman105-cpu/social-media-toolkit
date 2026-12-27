@@ -38,3 +38,8 @@ new international ones + M3U8 direct; restricted-platform (Kuaishou) honest
 422 refusal; Opus audio extraction; HEVC MP4 conversion; job cancellation.
 Bilibili live analyze: HTTP 412 anti-bot from sandbox IP (documented in
 PLATFORM_REPORT.md, error surfaced honestly by the API).
+
+## v3 run — 27 Dec 2026: 40/40 passed
+Added: RedNote detection (xhslink.com/.cn, rednote.com), share-text URL
+extraction, real xhslink example resolves to the discovery/item post URL and
+is no longer "unsupported" (network_blocked from sandbox, honestly reported).

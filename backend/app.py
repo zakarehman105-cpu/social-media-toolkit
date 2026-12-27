@@ -6,7 +6,7 @@ No DRM, private-account, or authentication bypass is implemented.
 import ipaddress, json, os, re, shutil, socket, subprocess, threading, time, uuid
 from collections import defaultdict, deque
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote, urljoin
 import urllib.request, urllib.error
 
 from fastapi import FastAPI, UploadFile, File, Request, HTTPException
@@ -41,7 +41,7 @@ try:
 except Exception:
     ENCODERS = ""
 
-app = FastAPI(title="Social Media Media Toolkit", version="2.0.0")
+app = FastAPI(title="Social Media Media Toolkit", version="3.0.0")
 jobs, files, job_procs = {}, {}, {}
 rate = defaultdict(deque)
 
@@ -71,7 +71,7 @@ PLATFORMS = [
  ("likee","Likee",("likee.video","l.likee.video"),"International","likee","Public videos",_caps()),
  ("rumble","Rumble",("rumble.com",),"International","rumble","Public videos",_caps()),
  ("odysee","Odysee",("odysee.com",),"International",None,"No extractor; direct stream URL or upload instead",_caps(0,0,0,0,0)),
- ("xiaohongshu","RedNote / Xiaohongshu 小红书",("xiaohongshu.com","xhslink.com"),"Chinese","xiaohongshu","Public notes; login/region checks common",_caps()),
+ ("xiaohongshu","RedNote / Xiaohongshu 小红书",("xiaohongshu.com","xhslink.com","xhslink.cn","rednote.com"),"Chinese","xiaohongshu","Public notes; login/region checks common",_caps()),
  ("bilibili","Bilibili 哔哩哔哩",("bilibili.com","b23.tv"),"Chinese","bilibili","Public videos; some quality tiers need account/VIP",_caps()),
  ("douyin","Douyin 抖音",("douyin.com","iesdouyin.com"),"Chinese","douyin","Public videos; anti-bot checks common",_caps()),
  ("kuaishou","Kuaishou 快手",("kuaishou.com","gifshow.com"),"Chinese",None,"No extractor; detection only, upload file instead",_caps(0,0,0,0,0)),
@@ -110,6 +110,69 @@ def detect(url):
     if re.search(r"\.(mp4|mov|mkv|webm|m4v|mp3|wav|m4a|m3u8|mpd)(\?|$)",url,re.I):
         return "direct","Direct media / stream URL"
     return "unknown","Unknown / unsupported"
+
+
+SHORT_LINK_HOSTS = ("xhslink.com","xhslink.cn","b23.tv","fb.watch","dai.ly","pin.it","redd.it","vm.tiktok.com")
+
+def extract_url(text):
+    """Accept share-message text: pull the first http(s) URL out of it."""
+    m = re.search(r"https?://[^\s<>\"']+", text or "")
+    return m.group(0).rstrip(").,，。") if m else (text or "").strip()
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+
+def resolve_short_link(url):
+    """Follow short-link redirects safely (SSRF-checked each hop), unwrap
+    login redirects (RedNote: /login?redirectPath=<real post URL>) and
+    preserve share parameters such as xsec_token. Returns (final_url, note)."""
+    host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    if not any(host == h or host.endswith("."+h) for h in SHORT_LINK_HOSTS):
+        return url, None
+    opener = urllib.request.build_opener(_NoRedirect)
+    current, note = url, None
+    for _ in range(6):
+        check_ssrf(current)
+        req = urllib.request.Request(current, headers={
+            "User-Agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"})
+        try:
+            with opener.open(req, timeout=20) as r:
+                loc = r.headers.get("Location")
+                if r.status not in (301,302,303,307,308) or not loc: break
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if e.headers else None
+            if e.code not in (301,302,303,307,308) or not loc: break
+        except Exception:
+            break
+        current = urljoin(current, loc)
+        # yt-dlp's XiaoHongShu extractor matches xiaohongshu.com, not rednote.com
+        _cp = urlparse(current)
+        if _cp.hostname and _cp.hostname.endswith("rednote.com") and "/login" not in _cp.path:
+            current = "https://www.xiaohongshu.com" + _cp.path + ("?"+_cp.query if _cp.query else "")
+        # RedNote login wall wraps the real post in redirectPath
+        q = parse_qs(urlparse(current).query)
+        if "/login" in urlparse(current).path and q.get("redirectPath"):
+            target = unquote(q["redirectPath"][0])
+            tp = urlparse(target)
+            if tp.hostname and tp.hostname.endswith("rednote.com"):
+                target = "https://www.xiaohongshu.com" + tp.path + ("?"+tp.query if tp.query else "")
+            current, note = target, "login_redirect_unwrapped"
+            break
+    return current, note
+
+def classify_error(msg, pname):
+    m = (msg or "").lower()
+    if any(k in m for k in ("login","sign in","cookies","authentication","private")):
+        return "login_required", f"{pname} requires login for this content. This tool does not bypass authentication — open it in the app, or upload your own copy."
+    if any(k in m for k in ("timed out","timeout","transporterror","connection")):
+        return "network_blocked", f"{pname} did not respond to this server (network/region restriction is common for Chinese platforms from datacenter IPs). The link is recognized correctly — try again, or upload your own copy."
+    if any(k in m for k in ("captcha","412","403","429","blocked","bot")):
+        return "platform_blocked", f"{pname} blocked automated access from this server (anti-bot/rate limit). Try again later, or upload your own copy."
+    if any(k in m for k in ("404","not found","deleted","expired","unavailable")):
+        return "not_found", f"This {pname} post was not found — it may be deleted, expired, or the share link is no longer valid."
+    if "drm" in m:
+        return "drm", f"This {pname} content is DRM-protected and cannot be downloaded."
+    return "platform_error", f"Could not retrieve downloadable formats from {pname}. The content may be private, login-walled, region-locked or DRM-protected. No bypass is attempted — upload your own copy instead."
 
 def check_ssrf(url):
     p=urlparse(url)
@@ -189,7 +252,7 @@ class UrlIn(BaseModel): url:str
 @app.post("/api/detect")
 def detect_endpoint(body:UrlIn):
     """Smart detection only: identifies platform + capabilities, fetches nothing."""
-    url=body.url.strip(); pid,pname=detect(url)
+    url=extract_url(body.url); pid,pname=detect(url)
     info=platform_info(pid,pname); info["supported"]=pid!="unknown"
     if pid=="unknown":
         info["message"]="This site is not recognized. Paste a supported platform URL, a direct media URL, or upload the file."
@@ -209,7 +272,7 @@ def youtube_id(url):
 
 @app.post("/api/analyze")
 def analyze(body:UrlIn):
-    url=body.url.strip(); pid,pname=detect(url)
+    url=extract_url(body.url); pid,pname=detect(url)
     if pid!="unknown": check_ssrf(url)
     elif not urlparse(url).hostname or urlparse(url).scheme not in ("http","https"): raise HTTPException(400,"Enter a valid http(s) media URL.")
     if pid=="unknown":
@@ -228,6 +291,11 @@ def analyze(body:UrlIn):
           "formats":[{"format_id":"direct","label":"Original file","ext":Path(urlparse(url).path).suffix.lstrip("."),
                       "width":None,"height":None,"fps":None,"filesize":int(size) if size else None,
                       "has_video":not ctype.startswith("audio"),"has_audio":True,"note":ctype}],"thumbnails":[]}
+    # Resolve short links (RedNote xhslink, b23.tv, ...) preserving share tokens
+    resolved, resolve_note = resolve_short_link(url)
+    if resolved != url:
+        url = resolved; pid2,pname2 = detect(url)
+        if pid2 != "unknown": pid,pname = pid2,pname2
     # yt-dlp extraction for public/authorized media; no cookies/auth bypass.
     try:
         import yt_dlp
@@ -236,12 +304,12 @@ def analyze(body:UrlIn):
         with yt_dlp.YoutubeDL(opts) as ydl: info=ydl.extract_info(url,download=False)
     except Exception as e:
         msg=str(e)
-        hint="The platform may require login, block automated access, or the content may be private/DRM-protected. This tool does not bypass those controls. If it is your media, download it from the platform's own tools and upload the file here instead."
+        etype, hint = classify_error(msg, pname)
         thumbs=[]
         if pid=="youtube" and youtube_id(url):
             vid=youtube_id(url)
             thumbs=[{"url":f"https://i.ytimg.com/vi/{vid}/{n}.jpg","label":n} for n in ("maxresdefault","hqdefault","mqdefault")]
-        return JSONResponse({"platform":pname,"error":f"Could not retrieve downloadable formats. {hint}","detail":msg[:400],"thumbnails":thumbs},status_code=422)
+        return JSONResponse({"platform":pname,"error_type":etype,"resolved_url":url,"error":hint,"detail":msg[:400],"thumbnails":thumbs},status_code=422)
     def qlabel(h):
         return {4320:"8K",2160:"4K UHD",1440:"2K / 1440p",1080:"Full HD 1080p",720:"HD 720p",
                 480:"480p",360:"360p",240:"240p"}.get(h, f"{h}p" if h else None)
@@ -252,11 +320,27 @@ def analyze(body:UrlIn):
           "ext":f.get("ext"),"width":f.get("width"),"height":f.get("height"),"fps":f.get("fps"),
           "filesize":f.get("filesize") or f.get("filesize_approx"),
           "quality":qlabel(f.get("height")),"has_video":f.get("vcodec") not in (None,"none"),"has_audio":f.get("acodec") not in (None,"none"),
-          "vcodec":f.get("vcodec"),"acodec":f.get("acodec"),"abr":f.get("abr"),"tbr":f.get("tbr")})
-    # Best combined first, then video-only by height, then audio.
-    fmts.sort(key=lambda x:(-(x["has_video"] and x["has_audio"]),-(x["height"] or 0),-(x["tbr"] or 0)))
+          "vcodec":f.get("vcodec"),"acodec":f.get("acodec"),"abr":f.get("abr"),"tbr":f.get("tbr"),"vbr":f.get("vbr"),"dynamic_range":f.get("dynamic_range")})
+    # Quality intelligence: rank by resolution, fps, then real bitrate
+    # (two 720p streams are NOT equal); drop only true duplicates
+    # (same size/fps/codec/bitrate/audio), keep technically different ones.
+    seen, deduped = {}, []
+    for f in fmts:
+        key = (f["width"],f["height"],f["fps"],(f["vcodec"] or "").split(".")[0],
+               round(f["tbr"] or 0),f["has_audio"])
+        if key in seen:
+            i = seen[key]
+            if (f["filesize"] or 0) > (deduped[i]["filesize"] or 0): deduped[i] = f
+        else:
+            seen[key] = len(deduped); deduped.append(f)
+    def rank(f):
+        return (f["has_video"], f["height"] or 0, f["width"] or 0, f["fps"] or 0,
+                f["tbr"] or 0, f["has_audio"])
+    deduped.sort(key=rank, reverse=True)
+    if deduped and deduped[0]["has_video"]: deduped[0]["recommended"] = True
+    fmts = deduped
     thumbs=[{"url":t.get("url"),"width":t.get("width"),"height":t.get("height")} for t in info.get("thumbnails",[]) if t.get("url")][-8:]
-    return {"platform":pname,"capabilities":_info["capabilities"],"auth":_info["auth"],"title":info.get("title"),"uploader":info.get("uploader"),
+    return {"platform":pname,"capabilities":_info["capabilities"],"auth":_info["auth"],"resolved_url":url,"title":info.get("title"),"uploader":info.get("uploader"),
       "duration":info.get("duration"),"thumbnail":info.get("thumbnail"),"thumbnails":thumbs,
       "formats":fmts,"note":"Only formats the source actually offers are listed. Video-only formats are merged with the best audio on download."}
 
@@ -280,7 +364,8 @@ def run_job(jid, fn):
 
 @app.post("/api/download-url")
 def download_url(body:DownloadIn):
-    url=body.url.strip(); check_ssrf(url); pid,_=detect(url)
+    url=extract_url(body.url); check_ssrf(url); pid,_=detect(url)
+    url,_note = resolve_short_link(url)
     if pid=="unknown": raise HTTPException(422,"Unsupported site for downloading. Upload the file instead.")
     jid=new_job("download")
     def fn(progress):
@@ -298,10 +383,13 @@ def download_url(body:DownloadIn):
                     fh.write(chunk); progress(done*100/total if total else 50)
             return {"filename":out.name,"size":out.stat().st_size,"metadata":probe(out)}
         import yt_dlp
+        # Original stream preservation: best video + best audio merged by
+        # stream copy; container follows the codecs (no forced MP4 remux
+        # that could fail or transcode VP9/Opus).
         fmt="bestaudio/best" if body.audio_only else (
-            "bestvideo+bestaudio/best" if body.format_id in ("best","") else f"{body.format_id}+bestaudio/best")
+            "bestvideo+bestaudio/best" if body.format_id in ("best","") else f"{body.format_id}+bestaudio/{body.format_id}/best")
         opts={"quiet":True,"no_warnings":True,"noplaylist":True,"format":fmt,
-              "outtmpl":str(out_base)+".%(ext)s","merge_output_format":"mp4","socket_timeout":60,"prefer_system_certs":bool(os.getenv("SSL_CERT_FILE")),
+              "outtmpl":str(out_base)+".%(ext)s","socket_timeout":60,"prefer_system_certs":bool(os.getenv("SSL_CERT_FILE")),
               "progress_hooks":[lambda d: progress(d.get("downloaded_bytes",0)*100/(d.get("total_bytes") or d.get("total_bytes_estimate"))) if (d.get("total_bytes") or d.get("total_bytes_estimate")) else None]}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl: ydl.download([url])

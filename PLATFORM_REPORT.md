@@ -46,3 +46,18 @@ quality labels (8K/4K/2K/1080p...) only from real heights; converter codec
 choice H.264/HEVC/AV1 gated on actual encoder availability; every processed
 output is FFprobe-verified against the source (resolution/duration/audio)
 with warnings surfaced in the UI; jobs can be cancelled.
+
+## v3 — RedNote short-link repair + quality intelligence (27 Dec 2026)
+Root cause of "unsupported URL" for https://xhslink.com/o/37QSRsQS2r0:
+the short link redirects to rednote.com/login?redirectPath=<real post>, and
+yt-dlp followed it to the login page. Fix: safe short-link resolver
+(SSRF-checked hops) unwraps the login redirect, preserves xsec_token/
+xsec_source, rewrites rednote.com -> xiaohongshu.com (the host yt-dlp's
+XiaoHongShu extractor matches), and classifies errors (login_required /
+platform_blocked / network_blocked / not_found / drm). Verified: the example
+link now resolves to xiaohongshu.com/discovery/item/6b24e1a1000000000401a667
+with its token; from the build sandbox the post page itself times out
+(network/region restriction), reported honestly as network_blocked.
+Quality: formats ranked by resolution -> fps -> real bitrate, true duplicates
+removed (same size/fps/codec/bitrate/audio), codec+bitrate shown, best marked
+★, download merge no longer forces MP4 (stream-copy, container follows codecs).
