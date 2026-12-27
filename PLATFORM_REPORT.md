@@ -81,3 +81,19 @@ Production reality check: YouTube ("Sign in to confirm you're not a bot")
 and Vimeo (logged-in web client) also block the Render datacenter IP.
 Fixing that requires a residential proxy or user cookies — neither is
 bypassed silently; errors are classified and reported.
+
+## v7 — Security-first review (27 Dec 2026)
+Owner decision: NO personal cookies/session tokens/passwords on the server.
+All cookie support removed from code (verified: zero references).
+Official API findings:
+- YouTube Data API v3: metadata/thumbnails only, no download endpoint;
+  developer policies prohibit downloading without written approval.
+  MediaKit now falls back to official oEmbed for title/author/thumbnail
+  when the stream is bot-checked. Own uploads: YouTube Studio/Takeout.
+- RedNote: open platform is e-commerce/login only (mainland-China
+  companies); no API for public notes/media. Login-required posts are
+  classified honestly; image posts return public images; upload fallback.
+- Bilibili: Open Platform is for authorized creators' own videos
+  (companies, ARC_BASE); no public download API. Internal endpoints are
+  undocumented, WBI-signed, risk-controlled (-412); geo/IP restrictions
+  originate from server location and are reported as such.
