@@ -162,6 +162,8 @@ def resolve_short_link(url):
 
 def classify_error(msg, pname):
     m = (msg or "").lower()
+    if "no video formats" in m:
+        return "login_required", f"{pname} returned the post page without any video stream — this usually means login/region verification is required for this post. The link itself is recognized and resolved correctly. No bypass is attempted; upload your own copy to use the Studio tools."
     if any(k in m for k in ("login","sign in","cookies","authentication","private")):
         return "login_required", f"{pname} requires login for this content. This tool does not bypass authentication — open it in the app, or upload your own copy."
     if any(k in m for k in ("timed out","timeout","transporterror","connection")):
