@@ -49,8 +49,20 @@ try:
 except Exception:
     ENCODERS = ""
 
-app = FastAPI(title="Social Media Media Toolkit", version="7.0.0")
+from starlette.middleware.base import BaseHTTPMiddleware
+class SecurityHeaders(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        r = await call_next(request)
+        r.headers["X-Content-Type-Options"]="nosniff"
+        r.headers["X-Frame-Options"]="DENY"
+        r.headers["Referrer-Policy"]="no-referrer"
+        r.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
+        return r
+
+app = FastAPI(title="Social Media Media Toolkit", version="8.0.0")
+app.add_middleware(SecurityHeaders)
 jobs, files, job_procs = {}, {}, {}
+JOB_SEMAPHORE = threading.Semaphore(2)
 rate = defaultdict(deque)
 
 # Capability registry. "extractor" = a yt-dlp extractor exists for this platform
@@ -322,7 +334,7 @@ def probe(path:Path):
       "format":fmt.get("format_name"),"bit_rate":fmt.get("bit_rate"),
       "video":{"codec":v.get("codec_name"),"width":v.get("width"),"height":v.get("height"),"fps":fps,
                "bit_rate":v.get("bit_rate"),"pix_fmt":v.get("pix_fmt"),
-               "color_space":v.get("color_space"),"color_transfer":v.get("color_transfer")} if v else None,
+               "color_space":v.get("color_space"),"color_transfer":v.get("color_transfer"),"bits_per_raw_sample":v.get("bits_per_raw_sample"),"hdr":(v.get("color_transfer") in ("smpte2084","arib-std-b67"))} if v else None,
       "audio":{"codec":a.get("codec_name"),"sample_rate":a.get("sample_rate"),"channels":a.get("channels"),
                "bit_rate":a.get("bit_rate")} if a else None,
       "streams":[{"type":s.get("codec_type"),"codec":s.get("codec_name"),"width":s.get("width"),"height":s.get("height")} for s in streams]}
@@ -338,7 +350,7 @@ threading.Thread(target=cleanup,daemon=True).start()
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
+    return {"status":"ok","version":"8.0.0","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
             "yt_dlp":_ytdlp_version(),"max_upload_mb":MAX_UPLOAD//1024//1024}
 
 def _ytdlp_version():
@@ -488,6 +500,9 @@ def new_job(kind):
 
 def run_job(jid, fn):
     def work():
+        with JOB_SEMAPHORE:
+            _work()
+    def _work():
         CURRENT_JOB.jid=jid
         jobs[jid]["status"]="running"
         try:
@@ -563,7 +578,7 @@ def preview(fid:str):
     return FileResponse(info["path"])
 
 class ProcessIn(BaseModel):
-    operation:str; start:float=0; end:float|None=None; format:str="mp4"; bitrate:int|None=None; codec:str="h264"
+    operation:str; start:float=0; end:float|None=None; format:str="mp4"; bitrate:int|None=None; codec:str="h264"; target_mb:float|None=None
     height:int|None=None; fps:int|None=None; preset:str="balanced"; timestamp:float=1; accurate:bool=True
 
 CURRENT_JOB = threading.local()
@@ -609,7 +624,11 @@ def process(fid:str, body:ProcessIn):
             if fmt not in codecs: raise HTTPException(400,"Audio format must be mp3, wav, aac, m4a, flac, opus, ogg or original.")
             ext=fmt if fmt!="original" else ({"aac":"m4a","mp3":"mp3","opus":"ogg"}.get(meta["audio"]["codec"],"m4a"))
             out=STORAGE/f"{jid}_audio.{ext}"
-            cmd=["-i",str(src),"-vn"]+codecs[fmt]
+            cmd=[]
+            if body.start: cmd+=["-ss",str(body.start)]
+            cmd+=["-i",str(src)]
+            if body.end and body.end>(body.start or 0): cmd+=["-t",str(body.end-(body.start or 0))]
+            cmd+=["-vn"]+codecs[fmt]
             if body.bitrate and fmt in ("mp3","aac","m4a","opus","ogg"): cmd+=["-b:a",f"{body.bitrate}k"]
             ffmpeg_run(cmd+[str(out)],dur,progress)
         elif op in ("convert","compress"):

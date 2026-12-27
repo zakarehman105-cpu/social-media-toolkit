@@ -57,7 +57,7 @@
 <div class="panel hidden" id="panel-audio"><div class="row">
 <label>Format<select id="audioFmt"><option>mp3</option><option>wav</option><option>aac</option><option>m4a</option><option>flac</option><option>opus</option><option>ogg</option><option>original</option></select></label>
 <label>Bitrate<select id="audioBr"><option value="">Source default</option><option>320</option><option>256</option><option>192</option><option>128</option></select></label>
-<button class="primary run" data-op="audio">Extract audio</button></div>
+<label>Trim start (s)<input id="audioStart" type="number" min="0" step="0.1" value="0"></label><label>Trim end (s)<input id="audioEnd" type="number" min="0" step="0.1" placeholder="end"></label><button class="primary run" data-op="audio">Extract audio</button></div>
 <p class="fine">“Original” copies the audio stream untouched where the container allows. Bitrate applies to MP3/AAC/M4A conversion.</p></div>
 
 <div class="panel hidden" id="panel-convert"><div class="row">
@@ -73,7 +73,7 @@
 <label>Preset<select id="compPreset"><option value="high">Light (high quality)</option><option value="balanced" selected>Balanced</option><option value="small">Strong (smallest)</option></select></label>
 <label>Resolution<select id="compH"><option value="">Original</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
 <label>Video bitrate kbps (optional)<input id="compBr" type="number" min="100" placeholder="auto"></label>
-<button class="primary run" data-op="compress">Compress</button></div>
+<label>Target size MB<input id="compTarget" type="number" min="1" step="0.5" placeholder="optional"></label><button class="primary run" data-op="compress">Compress</button></div>
 <p class="fine">No guaranteed percentage — the real before/after sizes are shown when it finishes.</p></div>
 
 <div class="panel hidden" id="panel-thumbnail"><div class="row">

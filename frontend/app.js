@@ -143,9 +143,9 @@ $$(".run").forEach(btn=>btn.onclick=async()=>{
   if(!fileId)return setStatus($("#jobStatus"),"Upload a file first.","err");
   const op=btn.dataset.op;let body={operation:op};
   if(op==="trim")body={...body,start:+$("#startNum").value,end:+$("#endNum").value,accurate:$("#accurate").checked};
-  if(op==="audio")body={...body,format:$("#audioFmt").value,bitrate:+$("#audioBr").value||null};
+  if(op==="audio")body={...body,format:$("#audioFmt").value,bitrate:+$("#audioBr").value||null,start:+$("#audioStart").value||0,end:$("#audioEnd").value?+$("#audioEnd").value:null};
   if(op==="convert")body={...body,format:$("#convFmt").value,height:+$("#convH").value||null,fps:+$("#convFps").value||null,preset:$("#convPreset").value,codec:$("#convCodec").value};
-  if(op==="compress")body={...body,format:"mp4",height:+$("#compH").value||null,preset:$("#compPreset").value,bitrate:+$("#compBr").value||null};
+  if(op==="compress")body={...body,format:"mp4",height:+$("#compH").value||null,preset:$("#compPreset").value,bitrate:+$("#compBr").value||null,target_mb:$("#compTarget").value?+$("#compTarget").value:null};
   if(op==="thumbnail")body={...body,format:$("#thumbFmt").value,timestamp:+$("#thumbTs").value};
   btn.disabled=true;$("#jobResult").innerHTML="";
   try{const {job_id}=await api("/api/process/"+fileId,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});

@@ -97,3 +97,10 @@ Official API findings:
   (companies, ARC_BASE); no public download API. Internal endpoints are
   undocumented, WBI-signed, risk-controlled (-412); geo/IP restrictions
   originate from server location and are reported as such.
+
+## v8 (27 Dec 2026)
+Audio trimming (start/end), compressor target-size mode + % smaller display,
+inspector bit-depth/HDR fields, security headers (nosniff, frame-deny,
+referrer/permissions policy), max-2 concurrent jobs guard, version in
+health. Suite 46/46. Target-size is an estimate (single-pass bitrate),
+actual size always reported and verified.
