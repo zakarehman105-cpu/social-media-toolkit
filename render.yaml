@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: mediakit
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: MAX_UPLOAD_MB
+        value: "200"
+      - key: MAX_DOWNLOAD_MB
+        value: "512"
+      - key: FILE_TTL_SECONDS
+        value: "3600"

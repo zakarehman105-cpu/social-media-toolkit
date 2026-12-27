@@ -1,0 +1,370 @@
+"""
+All-in-One Social Media Media Toolkit — backend.
+FastAPI + FFmpeg/FFprobe + yt-dlp (public / authorized media only).
+No DRM, private-account, or authentication bypass is implemented.
+"""
+import ipaddress, json, os, re, shutil, socket, subprocess, threading, time, uuid
+from collections import defaultdict, deque
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+import urllib.request, urllib.error
+
+from fastapi import FastAPI, UploadFile, File, Request, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+ROOT = Path(__file__).resolve().parent.parent
+FRONTEND = ROOT / "frontend"
+STORAGE = Path(os.getenv("STORAGE_DIR", ROOT / "storage")); STORAGE.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD = int(os.getenv("MAX_UPLOAD_MB", "500")) * 1024 * 1024
+MAX_DOWNLOAD = int(os.getenv("MAX_DOWNLOAD_MB", "1024")) * 1024 * 1024
+TTL = int(os.getenv("FILE_TTL_SECONDS", "3600"))
+ALLOWED_EXT = {".mp4",".mov",".mkv",".webm",".avi",".m4v",".mp3",".wav",".m4a",".aac",".flac",".ogg"}
+
+
+# Corporate/proxy CA support: if SSL_CERT_FILE points at a CA bundle, make
+# yt-dlp trust it too (it otherwise only uses certifi).
+if os.getenv("SSL_CERT_FILE") and Path(os.environ["SSL_CERT_FILE"]).exists():
+    try:
+        from yt_dlp.networking import _helper as _yh
+        _orig = _yh.ssl_load_certs
+        def _patched(context, use_certifi=True, _orig=_orig):
+            _orig(context, use_certifi)
+            context.load_verify_locations(cafile=os.environ["SSL_CERT_FILE"])
+        _yh.ssl_load_certs = _patched
+    except Exception:
+        pass
+
+app = FastAPI(title="Social Media Media Toolkit", version="1.0.0")
+jobs, files = {}, {}
+rate = defaultdict(deque)
+
+PLATFORMS = [
+ ("youtube","YouTube",("youtube.com","youtu.be","youtube-nocookie.com")),
+ ("facebook","Facebook",("facebook.com","fb.watch","fb.com")),
+ ("instagram","Instagram",("instagram.com",)),
+ ("tiktok","TikTok",("tiktok.com",)),
+ ("x","X (Twitter)",("x.com","twitter.com")),
+ ("vimeo","Vimeo",("vimeo.com",)),
+ ("dailymotion","Dailymotion",("dailymotion.com","dai.ly")),
+ ("pinterest","Pinterest",("pinterest.com","pin.it")),
+ ("reddit","Reddit",("reddit.com","redd.it")),
+ ("linkedin","LinkedIn",("linkedin.com",)),
+ ("snapchat","Snapchat",("snapchat.com",)),
+]
+
+def detect(url):
+    host=(urlparse(url).hostname or "").lower().removeprefix("www.")
+    for pid,name,domains in PLATFORMS:
+        if any(host==d or host.endswith("."+d) for d in domains):
+            kind=name
+            if pid=="youtube" and "/shorts/" in url: kind="YouTube Shorts"
+            if pid=="facebook" and ("/reel" in url): kind="Facebook Reels"
+            if pid=="instagram" and "/reel" in url: kind="Instagram Reels"
+            return pid,kind
+    if re.search(r"\.(mp4|mov|mkv|webm|m4v|mp3|wav|m4a)(\?|$)",url,re.I):
+        return "direct","Direct media URL"
+    return "unknown","Unknown / unsupported"
+
+def check_ssrf(url):
+    p=urlparse(url)
+    if p.scheme not in ("http","https") or not p.hostname:
+        raise HTTPException(400,"Enter a valid http(s) media URL.")
+    host=p.hostname.lower()
+    if host in ("localhost",) or host.endswith(".local") or host.endswith(".internal"):
+        raise HTTPException(400,"Local/internal URLs are blocked for security (SSRF protection).")
+    try:
+        infos=socket.getaddrinfo(host,None)
+    except Exception:
+        raise HTTPException(400,"Could not resolve that host. Check the URL.")
+    for info in infos:
+        ip=ipaddress.ip_address(info[4][0])
+        if os.getenv("TRUST_PROXY_DNS")=="1" and ip in ipaddress.ip_network("198.18.0.0/15"): continue
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            raise HTTPException(400,"That URL resolves to a private/internal address and is blocked.")
+    return p
+
+@app.middleware("http")
+async def limiter(request:Request, call_next):
+    if request.url.path.startswith("/api/"):
+        ip=request.client.host if request.client else "unknown"; now=time.time(); q=rate[ip]
+        while q and q[0]<now-60: q.popleft()
+        if len(q)>=600: return JSONResponse({"detail":"Rate limit reached. Wait a minute and retry."},429)
+        q.append(now)
+    return await call_next(request)
+
+def probe(path:Path):
+    r=subprocess.run(["ffprobe","-v","quiet","-print_format","json","-show_format","-show_streams",str(path)],
+                     capture_output=True,text=True,timeout=60)
+    if r.returncode!=0: raise HTTPException(422,"That file could not be read as media. It may be corrupt or an unsupported format.")
+    d=json.loads(r.stdout); fmt=d.get("format",{}); streams=d.get("streams",[])
+    v=next((s for s in streams if s.get("codec_type")=="video"),{})
+    a=next((s for s in streams if s.get("codec_type")=="audio"),{})
+    fps=None
+    if v.get("avg_frame_rate") and "/" in v["avg_frame_rate"]:
+        n,den=v["avg_frame_rate"].split("/"); fps=round(int(n)/int(den),3) if int(den) else None
+    return {"duration":float(fmt.get("duration",0) or 0),"size":int(fmt.get("size",path.stat().st_size)),
+      "format":fmt.get("format_name"),"bit_rate":fmt.get("bit_rate"),
+      "video":{"codec":v.get("codec_name"),"width":v.get("width"),"height":v.get("height"),"fps":fps} if v else None,
+      "audio":{"codec":a.get("codec_name"),"sample_rate":a.get("sample_rate"),"channels":a.get("channels")} if a else None,
+      "streams":[{"type":s.get("codec_type"),"codec":s.get("codec_name"),"width":s.get("width"),"height":s.get("height")} for s in streams]}
+
+def cleanup():
+    while True:
+        time.sleep(300); now=time.time()
+        for p in STORAGE.iterdir():
+            try:
+                if now-p.stat().st_mtime>TTL: p.unlink()
+            except Exception: pass
+threading.Thread(target=cleanup,daemon=True).start()
+
+@app.get("/api/health")
+def health():
+    return {"status":"ok","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
+            "yt_dlp":_ytdlp_version(),"max_upload_mb":MAX_UPLOAD//1024//1024}
+
+def _ytdlp_version():
+    try:
+        import yt_dlp; return yt_dlp.version.__version__
+    except Exception: return None
+
+@app.get("/api/platforms")
+def platforms():
+    return {"platforms":[{"id":p,"name":n,"note":("Public/authorized media only; private, DRM or login-walled content is refused." if p!="snapchat" else "Only publicly accessible media; most Snapchat content requires the official app/integration and will be refused.")}
+            for p,n,_ in PLATFORMS]+[{"id":"direct","name":"Direct video/audio URL","note":"Public http(s) media file URLs."},
+            {"id":"upload","name":"Uploaded local file","note":"Your own media, processed locally on the server then auto-deleted."}]}
+
+class UrlIn(BaseModel): url:str
+class DownloadIn(BaseModel): url:str; format_id:str="best"; audio_only:bool=False
+
+def youtube_id(url):
+    p=urlparse(url); q=parse_qs(p.query)
+    if q.get("v"): return q["v"][0]
+    m=re.search(r"/(?:shorts|embed|live)/([\w-]{6,})",p.path) or re.search(r"youtu\.be/([\w-]{6,})",url)
+    return m.group(1) if m else None
+
+@app.post("/api/analyze")
+def analyze(body:UrlIn):
+    url=body.url.strip(); pid,pname=detect(url)
+    if pid!="unknown": check_ssrf(url)
+    elif not urlparse(url).hostname or urlparse(url).scheme not in ("http","https"): raise HTTPException(400,"Enter a valid http(s) media URL.")
+    if pid=="unknown":
+        raise HTTPException(422,f"Unsupported site ({urlparse(url).hostname}). Supported: YouTube, Facebook, Instagram, TikTok, X, Vimeo, Dailymotion, Pinterest, Reddit, LinkedIn, Snapchat (public only), or a direct media URL. You can also upload the file instead.")
+    if pid=="direct":
+        try:
+            req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"Mozilla/5.0"})
+            with urllib.request.urlopen(req,timeout=20) as r:
+                size=r.headers.get("Content-Length"); ctype=r.headers.get("Content-Type","")
+        except Exception as e:
+            raise HTTPException(422,f"Direct media URL could not be reached: {e}")
+        return {"platform":pname,"title":Path(urlparse(url).path).name,"thumbnail":None,"duration":None,
+          "formats":[{"format_id":"direct","label":"Original file","ext":Path(urlparse(url).path).suffix.lstrip("."),
+                      "width":None,"height":None,"fps":None,"filesize":int(size) if size else None,
+                      "has_video":not ctype.startswith("audio"),"has_audio":True,"note":ctype}],"thumbnails":[]}
+    # yt-dlp extraction for public/authorized media; no cookies/auth bypass.
+    try:
+        import yt_dlp
+        opts={"quiet":True,"no_warnings":True,"skip_download":True,"noplaylist":True,"socket_timeout":30,
+              "prefer_system_certs":bool(os.getenv("SSL_CERT_FILE"))}
+        with yt_dlp.YoutubeDL(opts) as ydl: info=ydl.extract_info(url,download=False)
+    except Exception as e:
+        msg=str(e)
+        hint="The platform may require login, block automated access, or the content may be private/DRM-protected. This tool does not bypass those controls. If it is your media, download it from the platform's own tools and upload the file here instead."
+        thumbs=[]
+        if pid=="youtube" and youtube_id(url):
+            vid=youtube_id(url)
+            thumbs=[{"url":f"https://i.ytimg.com/vi/{vid}/{n}.jpg","label":n} for n in ("maxresdefault","hqdefault","mqdefault")]
+        return JSONResponse({"platform":pname,"error":f"Could not retrieve downloadable formats. {hint}","detail":msg[:400],"thumbnails":thumbs},status_code=422)
+    fmts=[]
+    for f in info.get("formats",[]):
+        if f.get("vcodec")=="none" and f.get("acodec")=="none": continue
+        fmts.append({"format_id":str(f.get("format_id")),"label":f.get("format_note") or f.get("format") or str(f.get("format_id")),
+          "ext":f.get("ext"),"width":f.get("width"),"height":f.get("height"),"fps":f.get("fps"),
+          "filesize":f.get("filesize") or f.get("filesize_approx"),
+          "has_video":f.get("vcodec") not in (None,"none"),"has_audio":f.get("acodec") not in (None,"none"),
+          "vcodec":f.get("vcodec"),"acodec":f.get("acodec"),"abr":f.get("abr"),"tbr":f.get("tbr")})
+    # Best combined first, then video-only by height, then audio.
+    fmts.sort(key=lambda x:(-(x["has_video"] and x["has_audio"]),-(x["height"] or 0),-(x["tbr"] or 0)))
+    thumbs=[{"url":t.get("url"),"width":t.get("width"),"height":t.get("height")} for t in info.get("thumbnails",[]) if t.get("url")][-8:]
+    return {"platform":pname,"title":info.get("title"),"uploader":info.get("uploader"),
+      "duration":info.get("duration"),"thumbnail":info.get("thumbnail"),"thumbnails":thumbs,
+      "formats":fmts,"note":"Only formats the source actually offers are listed. Video-only formats are merged with the best audio on download."}
+
+def new_job(kind):
+    jid=uuid.uuid4().hex[:16]
+    jobs[jid]={"id":jid,"kind":kind,"status":"queued","progress":0,"error":None,"result":None,"created":time.time()}
+    return jid
+
+def run_job(jid, fn):
+    def work():
+        jobs[jid]["status"]="running"
+        try:
+            out=fn(lambda pct: jobs[jid].update(progress=max(0,min(99,int(pct)))))
+            jobs[jid].update(status="done",progress=100,result=out)
+        except HTTPException as e: jobs[jid].update(status="error",error=str(e.detail))
+        except Exception as e: jobs[jid].update(status="error",error=str(e)[:500])
+    threading.Thread(target=work,daemon=True).start(); return {"job_id":jid}
+
+@app.post("/api/download-url")
+def download_url(body:DownloadIn):
+    url=body.url.strip(); check_ssrf(url); pid,_=detect(url)
+    if pid=="unknown": raise HTTPException(422,"Unsupported site for downloading. Upload the file instead.")
+    jid=new_job("download")
+    def fn(progress):
+        out_base=STORAGE/f"{jid}_download"
+        if pid=="direct":
+            ext=Path(urlparse(url).path).suffix or ".mp4"; out=out_base.with_suffix(ext)
+            req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
+            with urllib.request.urlopen(req,timeout=60) as r, open(out,"wb") as fh:
+                check_ssrf(r.geturl()); total=int(r.headers.get("Content-Length") or 0); done=0
+                while True:
+                    chunk=r.read(1024*256)
+                    if not chunk: break
+                    done+=len(chunk)
+                    if done>MAX_DOWNLOAD: fh.close(); out.unlink(missing_ok=True); raise HTTPException(413,"File exceeds the download size limit.")
+                    fh.write(chunk); progress(done*100/total if total else 50)
+            return {"filename":out.name,"size":out.stat().st_size,"metadata":probe(out)}
+        import yt_dlp
+        fmt="bestaudio/best" if body.audio_only else (
+            "bestvideo+bestaudio/best" if body.format_id in ("best","") else f"{body.format_id}+bestaudio/best")
+        opts={"quiet":True,"no_warnings":True,"noplaylist":True,"format":fmt,
+              "outtmpl":str(out_base)+".%(ext)s","merge_output_format":"mp4","socket_timeout":60,"prefer_system_certs":bool(os.getenv("SSL_CERT_FILE")),
+              "progress_hooks":[lambda d: progress(d.get("downloaded_bytes",0)*100/(d.get("total_bytes") or d.get("total_bytes_estimate"))) if (d.get("total_bytes") or d.get("total_bytes_estimate")) else None]}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl: ydl.download([url])
+        except Exception as e:
+            raise HTTPException(422,"Download was refused or failed (private, login-walled, DRM, or platform block). No bypass is attempted. Upload your own copy instead. Detail: "+str(e)[:300])
+        outs=sorted(STORAGE.glob(jid+"_download.*"),key=lambda p:p.stat().st_mtime)
+        if not outs: raise HTTPException(500,"Download finished but no output file was produced.")
+        out=outs[-1]
+        if out.stat().st_size>MAX_DOWNLOAD: out.unlink(); raise HTTPException(413,"File exceeds the download size limit.")
+        return {"filename":out.name,"size":out.stat().st_size,"metadata":probe(out)}
+    return run_job(jid,fn)
+
+@app.post("/api/upload")
+async def upload(file:UploadFile=File(...)):
+    ext=Path(file.filename or "").suffix.lower()
+    if ext not in ALLOWED_EXT: raise HTTPException(415,f"Unsupported file type '{ext or 'none'}'. Allowed: {', '.join(sorted(ALLOWED_EXT))}")
+    fid=uuid.uuid4().hex[:16]; dest=STORAGE/f"{fid}{ext}"; size=0
+    with open(dest,"wb") as fh:
+        while chunk:=await file.read(1024*1024):
+            size+=len(chunk)
+            if size>MAX_UPLOAD:
+                fh.close(); dest.unlink(missing_ok=True)
+                raise HTTPException(413,f"File is larger than the {MAX_UPLOAD//1024//1024} MB upload limit.")
+            fh.write(chunk)
+    try: meta=probe(dest)
+    except HTTPException: dest.unlink(missing_ok=True); raise
+    files[fid]={"path":str(dest),"name":file.filename,"metadata":meta}
+    return {"file_id":fid,"name":file.filename,"metadata":meta,"preview_url":f"/api/files/{fid}/preview"}
+
+@app.get("/api/files/{fid}/preview")
+def preview(fid:str):
+    info=files.get(fid)
+    if not info or not Path(info["path"]).exists(): raise HTTPException(404,"File not found or already cleaned up.")
+    return FileResponse(info["path"])
+
+class ProcessIn(BaseModel):
+    operation:str; start:float=0; end:float|None=None; format:str="mp4"; bitrate:int|None=None
+    height:int|None=None; fps:int|None=None; preset:str="balanced"; timestamp:float=1; accurate:bool=True
+
+def ffmpeg_run(cmd,duration,progress):
+    cmd=["ffmpeg","-y","-hide_banner","-progress","pipe:1","-nostats"]+cmd
+    p=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    err=[]
+    def drain():
+        for line in p.stderr: err.append(line)
+    threading.Thread(target=drain,daemon=True).start()
+    for line in p.stdout:
+        if line.startswith("out_time_ms=") and duration:
+            try: progress(int(line.split("=")[1])/1e6/duration*100)
+            except Exception: pass
+    p.wait(timeout=3600)
+    if p.returncode!=0: raise HTTPException(500,"FFmpeg failed: "+"".join(err)[-400:])
+
+@app.post("/api/process/{fid}")
+def process(fid:str, body:ProcessIn):
+    info=files.get(fid)
+    if not info or not Path(info["path"]).exists(): raise HTTPException(404,"Upload not found or already cleaned up. Upload again.")
+    src=Path(info["path"]); meta=info["metadata"]; dur=meta["duration"] or 0
+    jid=new_job(body.operation)
+    def fn(progress):
+        op=body.operation; fmt=body.format.lower().lstrip(".")
+        if op=="trim":
+            end=body.end if body.end is not None else dur
+            if body.start<0 or end<=body.start or (dur and end>dur+0.5):
+                raise HTTPException(400,f"Invalid trim range {body.start}–{end}s for a {dur:.1f}s file.")
+            out=STORAGE/f"{jid}_trim.mp4"
+            if body.accurate:
+                cmd=["-ss",str(body.start),"-i",str(src),"-t",str(end-body.start),
+                     "-c:v","libx264","-preset","veryfast","-crf","18","-c:a","aac","-movflags","+faststart",str(out)]
+            else:
+                cmd=["-ss",str(body.start),"-i",str(src),"-t",str(end-body.start),"-c","copy",str(out)]
+            ffmpeg_run(cmd,end-body.start,progress)
+        elif op=="audio":
+            if not meta.get("audio"): raise HTTPException(422,"This file has no audio stream to extract.")
+            codecs={"mp3":["-codec:a","libmp3lame"],"wav":["-codec:a","pcm_s16le"],"aac":["-codec:a","aac"],
+                    "m4a":["-codec:a","aac"],"flac":["-codec:a","flac"],"original":["-codec:a","copy"]}
+            if fmt not in codecs: raise HTTPException(400,"Audio format must be mp3, wav, aac, m4a, flac or original.")
+            ext=fmt if fmt!="original" else ({"aac":"m4a","mp3":"mp3","opus":"ogg"}.get(meta["audio"]["codec"],"m4a"))
+            out=STORAGE/f"{jid}_audio.{ext}"
+            cmd=["-i",str(src),"-vn"]+codecs[fmt]
+            if body.bitrate and fmt in ("mp3","aac","m4a"): cmd+=["-b:a",f"{body.bitrate}k"]
+            ffmpeg_run(cmd+[str(out)],dur,progress)
+        elif op in ("convert","compress"):
+            if fmt not in ("mp4","webm","mov","mkv","avi"): raise HTTPException(400,"Video format must be mp4, webm, mov, mkv or avi.")
+            out=STORAGE/f"{jid}_{op}.{fmt}"
+            crf={"small":32,"balanced":24,"high":18,"original":16}.get(body.preset,24)
+            if op=="compress" and body.preset=="balanced": crf=28
+            vf=[]
+            if body.height: vf.append(f"scale=-2:{body.height}")
+            if body.fps: vf.append(f"fps={body.fps}")
+            if fmt=="webm": vc=["-c:v","libvpx-vp9","-crf",str(crf),"-b:v","0","-deadline","good","-cpu-used","4","-c:a","libopus"]
+            elif fmt=="avi": vc=["-c:v","mpeg4","-q:v","5","-c:a","libmp3lame"]
+            else: vc=["-c:v","libx264","-preset","veryfast","-crf",str(crf),"-c:a","aac"]
+            cmd=["-i",str(src)]+(["-vf",",".join(vf)] if vf else [])+vc
+            if body.bitrate and op=="compress": cmd+=["-b:v",f"{body.bitrate}k","-maxrate",f"{body.bitrate}k","-bufsize",f"{body.bitrate*2}k"]
+            if fmt in ("mp4","mov"): cmd+=["-movflags","+faststart"]
+            ffmpeg_run(cmd+[str(out)],dur,progress)
+        elif op=="thumbnail":
+            if fmt not in ("jpg","png","webp"): raise HTTPException(400,"Thumbnail format must be jpg, png or webp.")
+            if dur and not (0<=body.timestamp<dur): raise HTTPException(400,f"Timestamp must be between 0 and {dur:.1f}s.")
+            out=STORAGE/f"{jid}_thumbnail.{fmt}"
+            ffmpeg_run(["-ss",str(body.timestamp),"-i",str(src),"-frames:v","1",str(out)],1,progress)
+            m=probe(out); return {"filename":out.name,"size":out.stat().st_size,"metadata":m,
+                                  "width":(m.get("video") or {}).get("width"),"height":(m.get("video") or {}).get("height")}
+        else: raise HTTPException(400,"Unknown operation. Use trim, audio, convert, compress or thumbnail.")
+        return {"filename":out.name,"size":out.stat().st_size,"original_size":src.stat().st_size,"metadata":probe(out)}
+    return run_job(jid,fn)
+
+@app.get("/api/jobs/{jid}")
+def job(jid:str):
+    if jid not in jobs: raise HTTPException(404,"Job not found.")
+    j=dict(jobs[jid])
+    if j["status"]=="done": j["download_url"]=f"/api/jobs/{jid}/download"
+    return j
+
+@app.get("/api/jobs/{jid}/download")
+def job_download(jid:str):
+    j=jobs.get(jid)
+    if not j or j["status"]!="done": raise HTTPException(404,"Result is not ready.")
+    path=STORAGE/j["result"]["filename"]
+    if not path.exists(): raise HTTPException(404,"Result file was cleaned up. Run the tool again.")
+    return FileResponse(path,filename=path.name)
+
+@app.get("/api/thumbnail-proxy")
+def thumb_proxy(url:str):
+    """Download a source thumbnail at its genuine resolution (no upscale)."""
+    check_ssrf(url)
+    try:
+        req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
+        with urllib.request.urlopen(req,timeout=30) as r:
+            check_ssrf(r.geturl()); data=r.read(20*1024*1024); ctype=r.headers.get("Content-Type","image/jpeg")
+    except Exception as e: raise HTTPException(422,f"Thumbnail could not be fetched: {e}")
+    ext={"image/png":"png","image/webp":"webp"}.get(ctype.split(";")[0],"jpg")
+    out=STORAGE/f"thumb_{uuid.uuid4().hex[:10]}.{ext}"; out.write_bytes(data)
+    return FileResponse(out,filename=out.name,media_type=ctype)
+
+if FRONTEND.exists():
+    app.mount("/",StaticFiles(directory=FRONTEND,html=True),name="frontend")

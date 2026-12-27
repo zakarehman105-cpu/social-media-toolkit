@@ -1,0 +1,5 @@
+.venv/
+storage/*
+!storage/.gitkeep
+__pycache__/
+.env
