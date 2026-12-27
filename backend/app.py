@@ -41,7 +41,7 @@ try:
 except Exception:
     ENCODERS = ""
 
-app = FastAPI(title="Social Media Media Toolkit", version="3.0.0")
+app = FastAPI(title="Social Media Media Toolkit", version="4.0.0")
 jobs, files, job_procs = {}, {}, {}
 rate = defaultdict(deque)
 
@@ -159,6 +159,50 @@ def resolve_short_link(url):
             current, note = target, "login_redirect_unwrapped"
             break
     return current, note
+
+
+def rednote_adapter(url):
+    """Dedicated RedNote adapter: fetch the public post page, parse
+    window.__INITIAL_STATE__, and classify the post honestly:
+    video / image / login_required / unavailable. Never bypasses login."""
+    m = re.search(r"/(?:explore|discovery/item)/([0-9a-f]+)", url)
+    post_id = m.group(1) if m else None
+    out = {"post_id": post_id, "content_type": "unknown", "title": None,
+           "images": [], "has_video_stream": False}
+    try:
+        check_ssrf(url)
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            html = r.read(3_000_000).decode("utf-8", "ignore")
+            out["http_status"] = r.status
+            out["final_url"] = r.geturl()
+    except Exception as e:
+        out["content_type"] = "network_error"; out["detail"] = str(e)[:200]; return out
+    if "/login" in urlparse(out.get("final_url","")).path:
+        out["content_type"] = "login_required"; return out
+    mm = re.search(r"window\.__INITIAL_STATE__\s*=\s*(\{.*?)</script>", html, re.S)
+    if not mm:
+        out["content_type"] = "login_required"; return out
+    try:
+        state = json.loads(mm.group(1).replace("undefined", "null"))
+    except Exception:
+        out["content_type"] = "unavailable"; return out
+    note = (((state.get("note") or {}).get("noteDetailMap") or {}).get(post_id) or {}).get("note")
+    if not note:
+        out["content_type"] = "login_required"; return out
+    out["title"] = note.get("title") or note.get("desc")
+    out["type"] = note.get("type")
+    for img in note.get("imageList") or []:
+        u = img.get("urlDefault") or img.get("urlPre")
+        if u: out["images"].append({"url": u, "width": img.get("width"), "height": img.get("height")})
+    stream = (((note.get("video") or {}).get("media") or {}).get("stream") or {})
+    out["has_video_stream"] = any(stream.values())
+    if out["has_video_stream"]: out["content_type"] = "video"
+    elif out["images"]: out["content_type"] = "image"
+    else: out["content_type"] = "login_required"
+    return out
 
 def classify_error(msg, pname):
     m = (msg or "").lower()
@@ -311,7 +355,20 @@ def analyze(body:UrlIn):
         if pid=="youtube" and youtube_id(url):
             vid=youtube_id(url)
             thumbs=[{"url":f"https://i.ytimg.com/vi/{vid}/{n}.jpg","label":n} for n in ("maxresdefault","hqdefault","mqdefault")]
-        return JSONResponse({"platform":pname,"error_type":etype,"resolved_url":url,"error":hint,"detail":msg[:400],"thumbnails":thumbs},status_code=422)
+        extra = {}
+        if pid == "xiaohongshu":
+            ad = rednote_adapter(url); extra = {"rednote": ad}
+            if ad["content_type"] == "image":
+                return {"platform":pname,"capabilities":_info["capabilities"],"resolved_url":url,
+                        "title":ad["title"],"content_type":"image","formats":[],
+                        "thumbnails":[{"url":i["url"],"width":i["width"],"height":i["height"]} for i in ad["images"]],
+                        "note":"This RedNote post is an image post (no video). Its images are shown below at original resolution.",
+                        "rednote":ad}
+            if ad["content_type"] == "login_required":
+                etype = "login_required"
+                hint = ("RedNote recognized the post (" + str(ad.get("post_id")) + ") but returned no public video stream to this server — login/region verification is required for this post. "
+                        "This is a platform restriction, not a broken link. No bypass is attempted; upload your own copy to use the Studio tools.")
+        return JSONResponse({"platform":pname,"error_type":etype,"resolved_url":url,"error":hint,"detail":msg[:400],"thumbnails":thumbs,**extra},status_code=422)
     def qlabel(h):
         return {4320:"8K",2160:"4K UHD",1440:"2K / 1440p",1080:"Full HD 1080p",720:"HD 720p",
                 480:"480p",360:"360p",240:"240p"}.get(h, f"{h}p" if h else None)

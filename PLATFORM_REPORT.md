@@ -61,3 +61,23 @@ with its token; from the build sandbox the post page itself times out
 Quality: formats ranked by resolution -> fps -> real bitrate, true duplicates
 removed (same size/fps/codec/bitrate/audio), codec+bitrate shown, best marked
 ★, download merge no longer forces MP4 (stream-copy, container follows codecs).
+
+## v4 — root-cause trace (27 Dec 2026)
+Quality pipeline traced end-to-end with a direct media file: source
+1,128,375 bytes -> downloaded 1,128,375 bytes, FFprobe 960x540 h264
+1,538 kbps + AAC 256 kbps — byte-identical, zero transcoding. Conclusion:
+no quality is lost inside MediaKit; the square 1080x1080/720x720 entries in
+the screenshot are the source platform's own representations (its maximum
+was 1080x1080), now ranked by bitrate with ★ Best marked. Download results
+now include FFprobe verification metadata.
+RedNote: yt-dlp 2026.12.12 is the latest release (pinned in
+requirements.txt). Its XiaoHongShu extractor parses
+window.__INITIAL_STATE__ -> note.video.media.stream; for the example post
+the server receives no note/stream (login/region wall), hence "No video
+formats found". New dedicated adapter parses the same state itself and
+classifies video/image/login_required; image posts now return their images
+instead of a video error.
+Production reality check: YouTube ("Sign in to confirm you're not a bot")
+and Vimeo (logged-in web client) also block the Render datacenter IP.
+Fixing that requires a residential proxy or user cookies — neither is
+bypassed silently; errors are classified and reported.
