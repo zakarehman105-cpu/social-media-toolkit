@@ -37,3 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:.55rem;
 summary{cursor:pointer;font-weight:650}footer{text-align:center;color:var(--muted);padding:2rem 5vw;border-top:1px solid var(--line)}
 a.dl{display:inline-block;background:var(--accent2);color:#fff;padding:.75rem 1.2rem;border-radius:11px;text-decoration:none;font-weight:700;margin-top:.7rem}
 @media(max-width:640px){.nav nav{display:none}.urlbox{flex-wrap:wrap}.urlbox input{flex-basis:100%}button{padding:.65rem .8rem}th:nth-child(4),td:nth-child(4){display:none}}
+
+.badge{display:inline-block;font-size:.68rem;padding:.12rem .45rem;border-radius:99px;border:1px solid var(--line);margin:.15rem .2rem 0 0;color:var(--muted)}
+.badge.on{color:var(--accent2);border-color:var(--accent2)}
+.badge.off{opacity:.45;text-decoration:line-through}

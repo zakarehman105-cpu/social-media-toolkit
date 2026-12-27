@@ -36,35 +36,79 @@ if os.getenv("SSL_CERT_FILE") and Path(os.environ["SSL_CERT_FILE"]).exists():
     except Exception:
         pass
 
-app = FastAPI(title="Social Media Media Toolkit", version="1.0.0")
-jobs, files = {}, {}
+try:
+    ENCODERS = subprocess.run(["ffmpeg","-hide_banner","-encoders"],capture_output=True,text=True,timeout=15).stdout
+except Exception:
+    ENCODERS = ""
+
+app = FastAPI(title="Social Media Media Toolkit", version="2.0.0")
+jobs, files, job_procs = {}, {}, {}
 rate = defaultdict(deque)
 
+# Capability registry. "extractor" = a yt-dlp extractor exists for this platform
+# (verified against yt-dlp --list-extractors, 2026-12-27); that means public/
+# authorized media can be analyzed/downloaded when the platform serves it.
+# Platforms without an extractor are detected and honestly reported as
+# restricted instead of pretending to work.
+# caps: metadata / download / quality / audio / thumbnail (best case, public media)
+def _caps(m=1,d=1,q=1,a=1,t=1): return {"metadata":bool(m),"download":bool(d),"quality":bool(q),"audio":bool(a),"thumbnail":bool(t)}
 PLATFORMS = [
- ("youtube","YouTube",("youtube.com","youtu.be","youtube-nocookie.com")),
- ("facebook","Facebook",("facebook.com","fb.watch","fb.com")),
- ("instagram","Instagram",("instagram.com",)),
- ("tiktok","TikTok",("tiktok.com",)),
- ("x","X (Twitter)",("x.com","twitter.com")),
- ("vimeo","Vimeo",("vimeo.com",)),
- ("dailymotion","Dailymotion",("dailymotion.com","dai.ly")),
- ("pinterest","Pinterest",("pinterest.com","pin.it")),
- ("reddit","Reddit",("reddit.com","redd.it")),
- ("linkedin","LinkedIn",("linkedin.com",)),
- ("snapchat","Snapchat",("snapchat.com",)),
+ # id, name, domains, region, extractor, auth note, caps
+ ("youtube","YouTube",("youtube.com","youtu.be","youtube-nocookie.com"),"International","youtube","Public videos; age/private need account",_caps()),
+ ("instagram","Instagram",("instagram.com",),"International","instagram","Public posts/reels; often login-walled",_caps()),
+ ("facebook","Facebook",("facebook.com","fb.watch","fb.com"),"International","facebook","Public videos/reels; often login-walled",_caps()),
+ ("tiktok","TikTok",("tiktok.com",),"International","tiktok","Public videos; region blocks possible",_caps()),
+ ("x","X (Twitter)",("x.com","twitter.com"),"International","twitter","Public posts with video",_caps()),
+ ("vimeo","Vimeo",("vimeo.com",),"International","vimeo","Public videos; private needs password",_caps()),
+ ("dailymotion","Dailymotion",("dailymotion.com","dai.ly"),"International","dailymotion","Public videos",_caps()),
+ ("reddit","Reddit",("reddit.com","redd.it"),"International","reddit","Public posts",_caps()),
+ ("pinterest","Pinterest",("pinterest.com","pin.it"),"International","pinterest","Public pins",_caps()),
+ ("linkedin","LinkedIn",("linkedin.com",),"International","linkedin","Public posts; mostly login-walled",_caps()),
+ ("twitch","Twitch",("twitch.tv",),"International","twitch","Public VODs/clips; live = stream capture",_caps()),
+ ("snapchat","Snapchat",("snapchat.com",),"International","snapchat:spotlight","Spotlight only; most content app-only",_caps(1,1,0,1,1)),
+ ("threads","Threads",("threads.net","threads.com"),"International",None,"No extractor; detection only, upload file instead",_caps(0,0,0,0,0)),
+ ("tumblr","Tumblr",("tumblr.com",),"International","tumblr","Public posts",_caps()),
+ ("likee","Likee",("likee.video","l.likee.video"),"International","likee","Public videos",_caps()),
+ ("rumble","Rumble",("rumble.com",),"International","rumble","Public videos",_caps()),
+ ("odysee","Odysee",("odysee.com",),"International",None,"No extractor; direct stream URL or upload instead",_caps(0,0,0,0,0)),
+ ("xiaohongshu","RedNote / Xiaohongshu 小红书",("xiaohongshu.com","xhslink.com"),"Chinese","xiaohongshu","Public notes; login/region checks common",_caps()),
+ ("bilibili","Bilibili 哔哩哔哩",("bilibili.com","b23.tv"),"Chinese","bilibili","Public videos; some quality tiers need account/VIP",_caps()),
+ ("douyin","Douyin 抖音",("douyin.com","iesdouyin.com"),"Chinese","douyin","Public videos; anti-bot checks common",_caps()),
+ ("kuaishou","Kuaishou 快手",("kuaishou.com","gifshow.com"),"Chinese",None,"No extractor; detection only, upload file instead",_caps(0,0,0,0,0)),
+ ("weibo","Weibo 微博",("weibo.com","weibo.cn"),"Chinese","weibo","Public posts/videos",_caps()),
+ ("wechat-channels","WeChat Channels 微信视频号",("channels.weixin.qq.com","weixin.qq.com"),"Chinese",None,"No public web access; app-only, upload file instead",_caps(0,0,0,0,0)),
+ ("xigua","Xigua Video 西瓜视频",("ixigua.com",),"Chinese","ixigua","Public videos",_caps()),
+ ("haokan","Haokan Video 好看视频",("haokan.baidu.com",),"Chinese",None,"No extractor; detection only, upload file instead",_caps(0,0,0,0,0)),
+ ("tencent-video","Tencent Video 腾讯视频",("v.qq.com",),"Chinese","vqq","Public/free episodes; VIP/DRM refused",_caps()),
+ ("iqiyi","iQIYI 爱奇艺",("iqiyi.com",),"Chinese","iqiyi","Public/free content; VIP/DRM refused",_caps()),
+ ("youku","Youku 优酷",("youku.com",),"Chinese","youku","Public/free content; VIP/DRM refused",_caps()),
+ ("mango-tv","Mango TV 芒果TV",("mgtv.com",),"Chinese","mangotv","Public/free content; VIP/DRM refused",_caps()),
+ ("acfun","AcFun",("acfun.cn",),"Chinese","acfun","Public videos",_caps()),
+ ("huya","Huya 虎牙",("huya.com",),"Chinese","huya","Public videos/live",_caps()),
+ ("douyu","Douyu 斗鱼",("douyu.com",),"Chinese","douyu","Public videos/live",_caps()),
 ]
+PLATFORM_BY_ID = {p[0]: p for p in PLATFORMS}
+
+def platform_info(pid, pname):
+    row = PLATFORM_BY_ID.get(pid)
+    if not row:
+        return {"id":pid,"name":pname,"region":"Other","extractor":None,
+                "auth":"Public http(s) media file" if pid=="direct" else "Unsupported",
+                "capabilities":_caps() if pid=="direct" else _caps(0,0,0,0,0)}
+    return {"id":row[0],"name":pname,"region":row[3],"extractor":row[4],
+            "auth":row[5],"capabilities":row[6]}
 
 def detect(url):
     host=(urlparse(url).hostname or "").lower().removeprefix("www.")
-    for pid,name,domains in PLATFORMS:
+    for pid,name,domains,*_ in PLATFORMS:
         if any(host==d or host.endswith("."+d) for d in domains):
             kind=name
             if pid=="youtube" and "/shorts/" in url: kind="YouTube Shorts"
-            if pid=="facebook" and ("/reel" in url): kind="Facebook Reels"
+            if pid=="facebook" and "/reel" in url: kind="Facebook Reels"
             if pid=="instagram" and "/reel" in url: kind="Instagram Reels"
             return pid,kind
-    if re.search(r"\.(mp4|mov|mkv|webm|m4v|mp3|wav|m4a)(\?|$)",url,re.I):
-        return "direct","Direct media URL"
+    if re.search(r"\.(mp4|mov|mkv|webm|m4v|mp3|wav|m4a|m3u8|mpd)(\?|$)",url,re.I):
+        return "direct","Direct media / stream URL"
     return "unknown","Unknown / unsupported"
 
 def check_ssrf(url):
@@ -106,8 +150,11 @@ def probe(path:Path):
         n,den=v["avg_frame_rate"].split("/"); fps=round(int(n)/int(den),3) if int(den) else None
     return {"duration":float(fmt.get("duration",0) or 0),"size":int(fmt.get("size",path.stat().st_size)),
       "format":fmt.get("format_name"),"bit_rate":fmt.get("bit_rate"),
-      "video":{"codec":v.get("codec_name"),"width":v.get("width"),"height":v.get("height"),"fps":fps} if v else None,
-      "audio":{"codec":a.get("codec_name"),"sample_rate":a.get("sample_rate"),"channels":a.get("channels")} if a else None,
+      "video":{"codec":v.get("codec_name"),"width":v.get("width"),"height":v.get("height"),"fps":fps,
+               "bit_rate":v.get("bit_rate"),"pix_fmt":v.get("pix_fmt"),
+               "color_space":v.get("color_space"),"color_transfer":v.get("color_transfer")} if v else None,
+      "audio":{"codec":a.get("codec_name"),"sample_rate":a.get("sample_rate"),"channels":a.get("channels"),
+               "bit_rate":a.get("bit_rate")} if a else None,
       "streams":[{"type":s.get("codec_type"),"codec":s.get("codec_name"),"width":s.get("width"),"height":s.get("height")} for s in streams]}
 
 def cleanup():
@@ -131,11 +178,27 @@ def _ytdlp_version():
 
 @app.get("/api/platforms")
 def platforms():
-    return {"platforms":[{"id":p,"name":n,"note":("Public/authorized media only; private, DRM or login-walled content is refused." if p!="snapchat" else "Only publicly accessible media; most Snapchat content requires the official app/integration and will be refused.")}
-            for p,n,_ in PLATFORMS]+[{"id":"direct","name":"Direct video/audio URL","note":"Public http(s) media file URLs."},
-            {"id":"upload","name":"Uploaded local file","note":"Your own media, processed locally on the server then auto-deleted."}]}
+    out=[platform_info(p[0],p[1]) for p in PLATFORMS]
+    out.append(platform_info("direct","Direct media / stream URL (MP4, WebM, MOV, M3U8, MPD)"))
+    out.append({"id":"upload","name":"Uploaded local file","region":"Other","extractor":None,
+                "auth":"Your own media, processed then auto-deleted","capabilities":_caps()})
+    return {"platforms":out}
 
 class UrlIn(BaseModel): url:str
+
+@app.post("/api/detect")
+def detect_endpoint(body:UrlIn):
+    """Smart detection only: identifies platform + capabilities, fetches nothing."""
+    url=body.url.strip(); pid,pname=detect(url)
+    info=platform_info(pid,pname); info["supported"]=pid!="unknown"
+    if pid=="unknown":
+        info["message"]="This site is not recognized. Paste a supported platform URL, a direct media URL, or upload the file."
+    elif not info["extractor"] and pid!="direct":
+        info["message"]=f"{pname} is recognized but has no authorized download integration ({info['auth']}). Upload the file to use the Studio tools."
+    else:
+        info["message"]=f"{pname} detected. Public/authorized media can be analyzed; private, login-walled or DRM content will be refused."
+    return info
+
 class DownloadIn(BaseModel): url:str; format_id:str="best"; audio_only:bool=False
 
 def youtube_id(url):
@@ -150,7 +213,10 @@ def analyze(body:UrlIn):
     if pid!="unknown": check_ssrf(url)
     elif not urlparse(url).hostname or urlparse(url).scheme not in ("http","https"): raise HTTPException(400,"Enter a valid http(s) media URL.")
     if pid=="unknown":
-        raise HTTPException(422,f"Unsupported site ({urlparse(url).hostname}). Supported: YouTube, Facebook, Instagram, TikTok, X, Vimeo, Dailymotion, Pinterest, Reddit, LinkedIn, Snapchat (public only), or a direct media URL. You can also upload the file instead.")
+        raise HTTPException(422,f"Unsupported site ({urlparse(url).hostname}). See the platform list below, use a direct media URL, or upload the file instead.")
+    _info=platform_info(pid,pname)
+    if pid!="direct" and not _info["extractor"]:
+        raise HTTPException(422,f"{pname} is recognized, but downloading from it is not available: {_info['auth']}. No bypass is attempted — upload your own copy to use trim/audio/convert/compress/thumbnail.")
     if pid=="direct":
         try:
             req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"Mozilla/5.0"})
@@ -158,7 +224,7 @@ def analyze(body:UrlIn):
                 size=r.headers.get("Content-Length"); ctype=r.headers.get("Content-Type","")
         except Exception as e:
             raise HTTPException(422,f"Direct media URL could not be reached: {e}")
-        return {"platform":pname,"title":Path(urlparse(url).path).name,"thumbnail":None,"duration":None,
+        return {"platform":pname,"capabilities":_info["capabilities"],"title":Path(urlparse(url).path).name,"thumbnail":None,"duration":None,
           "formats":[{"format_id":"direct","label":"Original file","ext":Path(urlparse(url).path).suffix.lstrip("."),
                       "width":None,"height":None,"fps":None,"filesize":int(size) if size else None,
                       "has_video":not ctype.startswith("audio"),"has_audio":True,"note":ctype}],"thumbnails":[]}
@@ -176,18 +242,21 @@ def analyze(body:UrlIn):
             vid=youtube_id(url)
             thumbs=[{"url":f"https://i.ytimg.com/vi/{vid}/{n}.jpg","label":n} for n in ("maxresdefault","hqdefault","mqdefault")]
         return JSONResponse({"platform":pname,"error":f"Could not retrieve downloadable formats. {hint}","detail":msg[:400],"thumbnails":thumbs},status_code=422)
+    def qlabel(h):
+        return {4320:"8K",2160:"4K UHD",1440:"2K / 1440p",1080:"Full HD 1080p",720:"HD 720p",
+                480:"480p",360:"360p",240:"240p"}.get(h, f"{h}p" if h else None)
     fmts=[]
     for f in info.get("formats",[]):
         if f.get("vcodec")=="none" and f.get("acodec")=="none": continue
         fmts.append({"format_id":str(f.get("format_id")),"label":f.get("format_note") or f.get("format") or str(f.get("format_id")),
           "ext":f.get("ext"),"width":f.get("width"),"height":f.get("height"),"fps":f.get("fps"),
           "filesize":f.get("filesize") or f.get("filesize_approx"),
-          "has_video":f.get("vcodec") not in (None,"none"),"has_audio":f.get("acodec") not in (None,"none"),
+          "quality":qlabel(f.get("height")),"has_video":f.get("vcodec") not in (None,"none"),"has_audio":f.get("acodec") not in (None,"none"),
           "vcodec":f.get("vcodec"),"acodec":f.get("acodec"),"abr":f.get("abr"),"tbr":f.get("tbr")})
     # Best combined first, then video-only by height, then audio.
     fmts.sort(key=lambda x:(-(x["has_video"] and x["has_audio"]),-(x["height"] or 0),-(x["tbr"] or 0)))
     thumbs=[{"url":t.get("url"),"width":t.get("width"),"height":t.get("height")} for t in info.get("thumbnails",[]) if t.get("url")][-8:]
-    return {"platform":pname,"title":info.get("title"),"uploader":info.get("uploader"),
+    return {"platform":pname,"capabilities":_info["capabilities"],"auth":_info["auth"],"title":info.get("title"),"uploader":info.get("uploader"),
       "duration":info.get("duration"),"thumbnail":info.get("thumbnail"),"thumbnails":thumbs,
       "formats":fmts,"note":"Only formats the source actually offers are listed. Video-only formats are merged with the best audio on download."}
 
@@ -198,12 +267,15 @@ def new_job(kind):
 
 def run_job(jid, fn):
     def work():
+        CURRENT_JOB.jid=jid
         jobs[jid]["status"]="running"
         try:
             out=fn(lambda pct: jobs[jid].update(progress=max(0,min(99,int(pct)))))
-            jobs[jid].update(status="done",progress=100,result=out)
-        except HTTPException as e: jobs[jid].update(status="error",error=str(e.detail))
-        except Exception as e: jobs[jid].update(status="error",error=str(e)[:500])
+            if jobs[jid]["status"]!="cancelled": jobs[jid].update(status="done",progress=100,result=out)
+        except HTTPException as e:
+            if jobs[jid]["status"]!="cancelled": jobs[jid].update(status="error",error=str(e.detail))
+        except Exception as e:
+            if jobs[jid]["status"]!="cancelled": jobs[jid].update(status="error",error=str(e)[:500])
     threading.Thread(target=work,daemon=True).start(); return {"job_id":jid}
 
 @app.post("/api/download-url")
@@ -266,12 +338,14 @@ def preview(fid:str):
     return FileResponse(info["path"])
 
 class ProcessIn(BaseModel):
-    operation:str; start:float=0; end:float|None=None; format:str="mp4"; bitrate:int|None=None
+    operation:str; start:float=0; end:float|None=None; format:str="mp4"; bitrate:int|None=None; codec:str="h264"
     height:int|None=None; fps:int|None=None; preset:str="balanced"; timestamp:float=1; accurate:bool=True
 
+CURRENT_JOB = threading.local()
 def ffmpeg_run(cmd,duration,progress):
     cmd=["ffmpeg","-y","-hide_banner","-progress","pipe:1","-nostats"]+cmd
     p=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    if getattr(CURRENT_JOB,"jid",None): job_procs[CURRENT_JOB.jid]=p
     err=[]
     def drain():
         for line in p.stderr: err.append(line)
@@ -305,12 +379,13 @@ def process(fid:str, body:ProcessIn):
         elif op=="audio":
             if not meta.get("audio"): raise HTTPException(422,"This file has no audio stream to extract.")
             codecs={"mp3":["-codec:a","libmp3lame"],"wav":["-codec:a","pcm_s16le"],"aac":["-codec:a","aac"],
-                    "m4a":["-codec:a","aac"],"flac":["-codec:a","flac"],"original":["-codec:a","copy"]}
-            if fmt not in codecs: raise HTTPException(400,"Audio format must be mp3, wav, aac, m4a, flac or original.")
+                    "m4a":["-codec:a","aac"],"flac":["-codec:a","flac"],"opus":["-codec:a","libopus"],
+                    "ogg":["-codec:a","libvorbis"],"original":["-codec:a","copy"]}
+            if fmt not in codecs: raise HTTPException(400,"Audio format must be mp3, wav, aac, m4a, flac, opus, ogg or original.")
             ext=fmt if fmt!="original" else ({"aac":"m4a","mp3":"mp3","opus":"ogg"}.get(meta["audio"]["codec"],"m4a"))
             out=STORAGE/f"{jid}_audio.{ext}"
             cmd=["-i",str(src),"-vn"]+codecs[fmt]
-            if body.bitrate and fmt in ("mp3","aac","m4a"): cmd+=["-b:a",f"{body.bitrate}k"]
+            if body.bitrate and fmt in ("mp3","aac","m4a","opus","ogg"): cmd+=["-b:a",f"{body.bitrate}k"]
             ffmpeg_run(cmd+[str(out)],dur,progress)
         elif op in ("convert","compress"):
             if fmt not in ("mp4","webm","mov","mkv","avi"): raise HTTPException(400,"Video format must be mp4, webm, mov, mkv or avi.")
@@ -320,9 +395,18 @@ def process(fid:str, body:ProcessIn):
             vf=[]
             if body.height: vf.append(f"scale=-2:{body.height}")
             if body.fps: vf.append(f"fps={body.fps}")
+            codec=(body.codec or "h264").lower()
             if fmt=="webm": vc=["-c:v","libvpx-vp9","-crf",str(crf),"-b:v","0","-deadline","good","-cpu-used","4","-c:a","libopus"]
             elif fmt=="avi": vc=["-c:v","mpeg4","-q:v","5","-c:a","libmp3lame"]
-            else: vc=["-c:v","libx264","-preset","veryfast","-crf",str(crf),"-c:a","aac"]
+            elif codec in ("hevc","h265"):
+                if "libx265" not in ENCODERS: raise HTTPException(422,"HEVC (libx265) encoder is not available on this server.")
+                vc=["-c:v","libx265","-preset","veryfast","-crf",str(crf),"-tag:v","hvc1","-c:a","aac"]
+            elif codec=="av1":
+                enc="libsvtav1" if "libsvtav1" in ENCODERS else "libaom-av1" if "libaom-av1" in ENCODERS else None
+                if not enc: raise HTTPException(422,"AV1 encoder is not available on this server.")
+                vc=["-c:v",enc,"-crf",str(crf+8),"-c:a","aac"] + (["-preset","8"] if enc=="libsvtav1" else ["-b:v","0","-cpu-used","6"])
+            elif codec=="h264": vc=["-c:v","libx264","-preset","veryfast","-crf",str(crf),"-c:a","aac"]
+            else: raise HTTPException(400,"Codec must be h264, hevc or av1.")
             cmd=["-i",str(src)]+(["-vf",",".join(vf)] if vf else [])+vc
             if body.bitrate and op=="compress": cmd+=["-b:v",f"{body.bitrate}k","-maxrate",f"{body.bitrate}k","-bufsize",f"{body.bitrate*2}k"]
             if fmt in ("mp4","mov"): cmd+=["-movflags","+faststart"]
@@ -335,7 +419,15 @@ def process(fid:str, body:ProcessIn):
             m=probe(out); return {"filename":out.name,"size":out.stat().st_size,"metadata":m,
                                   "width":(m.get("video") or {}).get("width"),"height":(m.get("video") or {}).get("height")}
         else: raise HTTPException(400,"Unknown operation. Use trim, audio, convert, compress or thumbnail.")
-        return {"filename":out.name,"size":out.stat().st_size,"original_size":src.stat().st_size,"metadata":probe(out)}
+        om=probe(out); warnings=[]
+        if meta.get("video") and om.get("video") and not body.height:
+            if (om["video"]["width"],om["video"]["height"])!=(meta["video"]["width"],meta["video"]["height"]):
+                warnings.append(f"Resolution changed {meta['video']['width']}x{meta['video']['height']} -> {om['video']['width']}x{om['video']['height']}")
+        if meta.get("audio") and not om.get("audio") and op!="audio": warnings.append("Output has no audio stream")
+        if op in ("convert","compress") and dur and abs(om["duration"]-dur)>1.0:
+            warnings.append(f"Duration changed {dur:.1f}s -> {om['duration']:.1f}s")
+        return {"filename":out.name,"size":out.stat().st_size,"original_size":src.stat().st_size,
+                "metadata":om,"verification":{"ok":not warnings,"warnings":warnings}}
     return run_job(jid,fn)
 
 @app.get("/api/jobs/{jid}")
@@ -344,6 +436,16 @@ def job(jid:str):
     j=dict(jobs[jid])
     if j["status"]=="done": j["download_url"]=f"/api/jobs/{jid}/download"
     return j
+
+@app.delete("/api/jobs/{jid}")
+def job_cancel(jid:str):
+    j=jobs.get(jid)
+    if not j: raise HTTPException(404,"Job not found.")
+    if j["status"] in ("done","error","cancelled"): return {"id":jid,"status":j["status"]}
+    j["status"]="cancelled"; j["error"]="Cancelled by user."
+    p=job_procs.get(jid)
+    if p and p.poll() is None: p.terminate()
+    return {"id":jid,"status":"cancelled"}
 
 @app.get("/api/jobs/{jid}/download")
 def job_download(jid:str):

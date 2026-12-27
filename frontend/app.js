@@ -11,9 +11,25 @@ $("#themeBtn").onclick=()=>{const h=document.documentElement;const next=h.datase
 if(localStorage.getItem("theme")==="light")$("#themeBtn").click();
 
 // Platforms (real list from backend)
-api("/api/platforms").then(d=>{$("#platformGrid").innerHTML=d.platforms.map(p=>
- `<div class="plat"><b>${p.name}</b><span>${p.note}</span></div>`).join("")})
+let ALL_PLATFORMS=[];
+function renderPlatforms(filter=""){
+  const groups={};ALL_PLATFORMS.filter(p=>p.name.toLowerCase().includes(filter.toLowerCase()))
+    .forEach(p=>{(groups[p.region]=groups[p.region]||[]).push(p)});
+  $("#platformGrid").innerHTML=Object.entries(groups).map(([region,ps])=>
+   `<h3>${region} platforms (${ps.length})</h3><div class="grid">${ps.map(p=>{
+     const caps=p.capabilities||{};const badge=(k,label)=>`<span class="badge ${caps[k]?"on":"off"}">${label}</span>`;
+     return `<div class="plat"><b>${p.name}</b><span>${p.auth||""}</span>
+     <span>${badge("metadata","Info")}${badge("download","Download")}${badge("quality","Quality")}${badge("audio","Audio")}${badge("thumbnail","Thumbnail")}</span></div>`}).join("")}</div>`).join("")
+   ||"<p class='fine'>No platform matches that search.</p>"}
+api("/api/platforms").then(d=>{ALL_PLATFORMS=d.platforms;renderPlatforms()})
  .catch(()=>{$("#platformGrid").innerHTML="<p class='fine'>Could not load platform list — is the backend running?</p>"});
+$("#platformSearch").addEventListener("input",e=>renderPlatforms(e.target.value));
+// Smart detection as you paste/type (debounced, fetches nothing from the platform)
+let detectTimer=null;
+$("#urlInput").addEventListener("input",e=>{clearTimeout(detectTimer);const url=e.target.value.trim();
+  if(!url)return;detectTimer=setTimeout(async()=>{try{const d=await api("/api/detect",
+    {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+    setStatus($("#analyzeStatus"),d.message,d.supported?"ok":"err")}catch(err){}},600)});
 
 // Paste + Analyze
 $("#pasteBtn").onclick=async()=>{try{$("#urlInput").value=await navigator.clipboard.readText();$("#urlInput").focus()}
@@ -26,7 +42,7 @@ $("#analyzeBtn").onclick=async()=>{
   try{const d=await api("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
     lastUrl=url;setStatus(st,`Found on ${d.platform}.`,"ok");
     const rows=d.formats.map((f,i)=>`<tr><td><input type="radio" name="fmt" value="${f.format_id}" ${i===0?"checked":""}></td>
-      <td><b>${f.height?f.height+"p":(f.has_video?"Video":"Audio")}</b> ${f.width?f.width+"×"+f.height:""}${f.fps?" · "+f.fps+" fps":""}</td>
+      <td><b>${f.quality||(f.height?f.height+"p":(f.has_video?"Video":"Audio"))}</b> ${f.width?f.width+"×"+f.height:""}${f.fps?" · "+f.fps+" fps":""}</td>
       <td>${(f.ext||"").toUpperCase()}</td><td>${f.has_video&&f.has_audio?"Video + audio":f.has_video?"Video (audio merged)":"Audio only"}</td>
       <td>${fmtSize(f.filesize)}</td></tr>`).join("");
     box.innerHTML=`${d.thumbnail?`<img class="resultimg" src="${d.thumbnail}" alt="">`:""}
@@ -53,9 +69,12 @@ $("#urlInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("#analyzeBtn"
 
 async function pollJob(jobId,{statusEl,barWrap,bar,resultEl}){
   barWrap.classList.remove("hidden");
+  let cancelBtn=document.createElement("button");cancelBtn.textContent="Cancel job";cancelBtn.className="ghost";
+  cancelBtn.onclick=async()=>{await api("/api/jobs/"+jobId,{method:"DELETE"});cancelBtn.remove()};
+  statusEl.after(cancelBtn);
   while(true){const j=await api("/api/jobs/"+jobId);
     bar.style.width=j.progress+"%";setStatus(statusEl,`${j.kind}: ${j.status} — ${j.progress}%`);
-    if(j.status==="done"){setStatus(statusEl,"Done — your file is ready.","ok");
+    if(j.status==="done"){cancelBtn.remove();setStatus(statusEl,"Done — your file is ready.","ok");
       const r=j.result,m=r.metadata||{};
       resultEl.innerHTML=`<div class="card"><b>${r.filename}</b><p class="fine">Size ${fmtSize(r.size)}
         ${r.original_size?` · original ${fmtSize(r.original_size)} (${Math.round((1-r.size/r.original_size)*100)}% change)`:""}
@@ -63,8 +82,9 @@ async function pollJob(jobId,{statusEl,barWrap,bar,resultEl}){
         ${r.width?" · "+r.width+"×"+r.height:""}</p>
         ${/\.(jpg|png|webp)$/.test(r.filename)?`<img class="resultimg" src="${j.download_url}">`:""}
         ${/\.(mp3|wav|aac|m4a|flac|ogg)$/.test(r.filename)?`<audio controls src="${j.download_url}" style="width:100%"></audio>`:""}
+        ${r.verification?`<p class="fine">${r.verification.ok?"✓ Output verified against source (resolution/duration/audio).":"⚠ Verification: "+r.verification.warnings.join("; ")}</p>`:""}
         <a class="dl" href="${j.download_url}" download>⬇ Download file</a></div>`;return j}
-    if(j.status==="error"){setStatus(statusEl,j.error||"Processing failed.","err");throw new Error(j.error)}
+    if(j.status==="error"||j.status==="cancelled"){cancelBtn.remove();setStatus(statusEl,j.error||"Processing failed.","err");throw new Error(j.error)}
     await new Promise(r=>setTimeout(r,700))}}
 async function runDownload(audioOnly){
   const sel=document.querySelector("input[name=fmt]:checked");
@@ -87,7 +107,9 @@ async function upload(file){
     $("#player").src=d.preview_url;$("#studioBody").classList.remove("hidden");
     $("#meta").innerHTML=`<b>${d.name}</b><p class="fine">Duration ${fmtDur(m.duration)} · Size ${fmtSize(m.size)} · Container ${m.format||"—"}
       ${m.video?` · Video ${m.video.codec} ${m.video.width}×${m.video.height} @ ${m.video.fps||"?"} fps`:" · No video stream"}
-      ${m.audio?` · Audio ${m.audio.codec} ${m.audio.sample_rate||""} Hz ${m.audio.channels||""}ch`:" · No audio stream"}</p>`;
+      ${m.audio?` · Audio ${m.audio.codec} ${m.audio.sample_rate||""} Hz ${m.audio.channels||""}ch`:" · No audio stream"}
+      ${m.video&&m.video.pix_fmt?` · Pixel format ${m.video.pix_fmt}`:""}${m.video&&m.video.color_space?` · Color ${m.video.color_space}`:""}
+      ${m.bit_rate?` · Overall bitrate ${Math.round(m.bit_rate/1000)} kbps`:""}</p>`;
     for(const id of ["#trimStart","#trimEnd"]){$(id).max=duration}
     $("#trimStart").value=0;$("#trimEnd").value=duration;$("#startNum").value=0;$("#endNum").value=duration.toFixed(1);
     syncTrim();setStatus(st,"Upload ready — preview and all tools below work on this file.","ok");
@@ -120,7 +142,7 @@ $$(".run").forEach(btn=>btn.onclick=async()=>{
   const op=btn.dataset.op;let body={operation:op};
   if(op==="trim")body={...body,start:+$("#startNum").value,end:+$("#endNum").value,accurate:$("#accurate").checked};
   if(op==="audio")body={...body,format:$("#audioFmt").value,bitrate:+$("#audioBr").value||null};
-  if(op==="convert")body={...body,format:$("#convFmt").value,height:+$("#convH").value||null,fps:+$("#convFps").value||null,preset:$("#convPreset").value};
+  if(op==="convert")body={...body,format:$("#convFmt").value,height:+$("#convH").value||null,fps:+$("#convFps").value||null,preset:$("#convPreset").value,codec:$("#convCodec").value};
   if(op==="compress")body={...body,format:"mp4",height:+$("#compH").value||null,preset:$("#compPreset").value,bitrate:+$("#compBr").value||null};
   if(op==="thumbnail")body={...body,format:$("#thumbFmt").value,timestamp:+$("#thumbTs").value};
   btn.disabled=true;$("#jobResult").innerHTML="";

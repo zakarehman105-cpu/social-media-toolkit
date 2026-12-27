@@ -31,3 +31,10 @@ Every download was byte-compared against the reported size.
   corporate/proxy CA bundle (SSL_CERT_FILE) now trusted by yt-dlp.
   Sandbox note: TRUST_PROXY_DNS=1 was needed only because this sandbox's DNS
   returns 198.18.0.0/15 proxy addresses; do not set it in production.
+
+## v2 run — 27 Dec 2026: 34/34 passed
+Added: detection of 24 representative URLs covering every Chinese platform +
+new international ones + M3U8 direct; restricted-platform (Kuaishou) honest
+422 refusal; Opus audio extraction; HEVC MP4 conversion; job cancellation.
+Bilibili live analyze: HTTP 412 anti-bot from sandbox IP (documented in
+PLATFORM_REPORT.md, error surfaced honestly by the API).

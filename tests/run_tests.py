@@ -63,6 +63,35 @@ for _ in range(120):
     time.sleep(0.5)
 check("direct URL download", j["status"]=="done", str(j)[:200])
 
+# --- v2: platform detection registry (incl. Chinese platforms) ---
+DETECT = {
+ "https://www.youtube.com/shorts/abc123":"youtube","https://www.tiktok.com/@a/video/1":"tiktok",
+ "https://www.twitch.tv/videos/1":"twitch","https://www.threads.net/@a/post/1":"threads",
+ "https://www.tumblr.com/a/1":"tumblr","https://likee.video/@a/video/1":"likee",
+ "https://rumble.com/v1.html":"rumble","https://odysee.com/@a:1/b:2":"odysee",
+ "https://www.xiaohongshu.com/explore/abc":"xiaohongshu","https://www.bilibili.com/video/BV1xx":"bilibili",
+ "https://www.douyin.com/video/123":"douyin","https://www.kuaishou.com/short-video/abc":"kuaishou",
+ "https://weibo.com/123/abc":"weibo","https://channels.weixin.qq.com/web/pages/feed":"wechat-channels",
+ "https://www.ixigua.com/123":"xigua","https://haokan.baidu.com/v?vid=1":"haokan",
+ "https://v.qq.com/x/cover/abc.html":"tencent-video","https://www.iqiyi.com/v_abc.html":"iqiyi",
+ "https://v.youku.com/v_show/id_abc.html":"youku","https://www.mgtv.com/b/123.html":"mango-tv",
+ "https://www.acfun.cn/v/ac123":"acfun","https://www.huya.com/123":"huya",
+ "https://www.douyu.com/123":"douyu","https://example.com/x.m3u8":"direct"}
+bad=[]
+for url,pid in DETECT.items():
+    d=c.post("/api/detect",json={"url":url}).json()
+    if d.get("id")!=pid: bad.append((url,d.get("id")))
+check(f"detect {len(DETECT)} platforms incl. Chinese", not bad, str(bad))
+r=c.post("/api/analyze",json={"url":"https://www.kuaishou.com/short-video/abc"})
+check("restricted platform honest refusal", r.status_code==422 and "not available" in r.text, r.text[:140])
+run_op("audio opus",{"operation":"audio","format":"opus","bitrate":128},".opus")
+run_op("convert hevc mp4",{"operation":"convert","format":"mp4","codec":"hevc","height":360},".mp4")
+# cancel a job
+r=c.post(f"/api/process/{fid}",json={"operation":"convert","format":"webm","height":720})
+jid=r.json()["job_id"]; time.sleep(0.3)
+d=c.delete(f"/api/jobs/{jid}").json(); time.sleep(1)
+check("job cancel", d["status"]=="cancelled" and c.get(f"/api/jobs/{jid}").json()["status"]=="cancelled")
+
 failed=[n for n,ok,_ in results if not ok]
 print(f"\n{len(results)-len(failed)}/{len(results)} passed" + (f" — FAILED: {failed}" if failed else ""))
 sys.exit(1 if failed else 0)

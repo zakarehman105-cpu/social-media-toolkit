@@ -12,7 +12,7 @@
 <h1>Every media tool you need,<br>in one place.</h1>
 <p class="sub">Paste a public media URL you are authorized to download, or upload your own file. Extract audio, trim frame-accurately, convert, compress and pull thumbnails — with the actual formats and resolutions the source really offers.</p>
 <div class="urlbox" id="downloader">
-<input id="urlInput" type="url" placeholder="Paste a YouTube, TikTok, Instagram, X, Vimeo… or direct media URL" aria-label="Media URL">
+<input id="urlInput" type="url" placeholder="Paste YouTube, TikTok, Bilibili, RedNote, Douyin, Instagram… or direct media URL" aria-label="Media URL">
 <button id="pasteBtn" class="ghost">Paste</button><button id="analyzeBtn" class="primary">Analyze URL</button></div>
 <p class="fine">Only download media you own or are legally authorized to download. Private, login-walled and DRM-protected content is refused — never bypassed.</p>
 <div id="analyzeStatus" class="status" role="status"></div>
@@ -20,11 +20,11 @@
 </section>
 
 <section id="platforms"><h2>Platform compatibility</h2><p class="sub">Detection is automatic. Availability depends on the platform and the individual post — if a platform blocks a download, you get a clear explanation, not a fake link.</p>
-<div id="platformGrid" class="grid"></div></section>
+<input id="platformSearch" type="search" placeholder="Search platforms — try Bilibili, RedNote, Douyin…" style="width:100%;margin-bottom:1rem" aria-label="Search platforms"><div id="platformGrid"></div></section>
 
 <section><h2>Quick-access tools</h2><div class="grid tools">
 <a class="tool" href="#downloader"><b>⬇ Video Downloader</b><span>Real quality options from the source</span></a>
-<a class="tool" href="#studio" data-tool="audio"><b>♫ Audio Extractor</b><span>MP3 · WAV · AAC · M4A · FLAC · Original</span></a>
+<a class="tool" href="#studio" data-tool="audio"><b>♫ Audio Extractor</b><span>MP3 · WAV · AAC · M4A · FLAC · Opus · OGG · Original</span></a>
 <a class="tool" href="#studio" data-tool="trim"><b>✂ Video Trimmer</b><span>Timeline, precise timestamps, segment preview</span></a>
 <a class="tool" href="#studio" data-tool="thumbnail"><b>▣ Thumbnail Extractor</b><span>Real frames, genuine dimensions</span></a>
 <a class="tool" href="#studio" data-tool="convert"><b>⇄ Video Converter</b><span>MP4 · WebM · MOV · MKV · AVI</span></a>
@@ -55,7 +55,7 @@
 <button class="primary run" data-op="trim">Trim &amp; export</button></div></div>
 
 <div class="panel hidden" id="panel-audio"><div class="row">
-<label>Format<select id="audioFmt"><option>mp3</option><option>wav</option><option>aac</option><option>m4a</option><option>flac</option><option>original</option></select></label>
+<label>Format<select id="audioFmt"><option>mp3</option><option>wav</option><option>aac</option><option>m4a</option><option>flac</option><option>opus</option><option>ogg</option><option>original</option></select></label>
 <label>Bitrate<select id="audioBr"><option value="">Source default</option><option>320</option><option>256</option><option>192</option><option>128</option></select></label>
 <button class="primary run" data-op="audio">Extract audio</button></div>
 <p class="fine">“Original” copies the audio stream untouched where the container allows. Bitrate applies to MP3/AAC/M4A conversion.</p></div>
@@ -64,6 +64,7 @@
 <label>Format<select id="convFmt"><option>mp4</option><option>webm</option><option>mov</option><option>mkv</option><option>avi</option></select></label>
 <label>Resolution<select id="convH"><option value="">Original</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
 <label>Frame rate<select id="convFps"><option value="">Original</option><option>60</option><option>30</option><option>24</option></select></label>
+<label>Codec<select id="convCodec"><option value="h264">H.264 (compatible)</option><option value="hevc">H.265 / HEVC (smaller)</option><option value="av1">AV1 (smallest, slower)</option></select></label>
 <label>Quality<select id="convPreset"><option value="original">Original-ish</option><option value="high">High</option><option value="balanced" selected>Balanced</option><option value="small">Small file</option></select></label>
 <button class="primary run" data-op="convert">Convert</button></div>
 <p class="fine">Conversion re-encodes, so quality can change. Upscaling beyond the source resolution is not offered as “original quality”.</p></div>
