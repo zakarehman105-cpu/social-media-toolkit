@@ -17,6 +17,47 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 STORAGE = Path(os.getenv("STORAGE_DIR", ROOT / "storage")); STORAGE.mkdir(parents=True, exist_ok=True)
+
+# Optional owner cookies: set YTDLP_COOKIES_B64 (base64 of a Netscape
+# cookies.txt exported from YOUR OWN browser) or COOKIES_FILE path.
+# The owner sets this in the hosting dashboard themselves; cookie values
+# are never logged or returned by any endpoint.
+import base64 as _b64
+COOKIES_PATH = None
+try:
+    _ck = os.environ.get("COOKIES_FILE")
+    if _ck and Path(_ck).exists():
+        COOKIES_PATH = _ck
+    elif os.environ.get("YTDLP_COOKIES_B64"):
+        _dest = STORAGE / "cookies.txt"
+        _dest.write_bytes(_b64.b64decode(os.environ["YTDLP_COOKIES_B64"]))
+        COOKIES_PATH = str(_dest)
+    elif (Path(__file__).parent.parent / "cookies.txt").exists():
+        COOKIES_PATH = str(Path(__file__).parent.parent / "cookies.txt")
+except Exception:
+    COOKIES_PATH = None
+
+def cookie_header_for(host_suffix):
+    """Cookie header from the owner's cookies file for one domain (RedNote adapter)."""
+    if not COOKIES_PATH: return None
+    pairs = []
+    try:
+        for line in Path(COOKIES_PATH).read_text(errors="ignore").splitlines():
+            if not line or line.startswith("#"): continue
+            parts = line.split("\t")
+            if len(parts) >= 7 and host_suffix in parts[0]:
+                pairs.append(f"{parts[5]}={parts[6]}")
+    except Exception:
+        return None
+    return "; ".join(pairs) or None
+
+def ydl_opts(extra=None):
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
+            "socket_timeout": 30, "retries": 2}
+    if COOKIES_PATH: opts["cookiefile"] = COOKIES_PATH
+    if extra: opts.update(extra)
+    return opts
+
 MAX_UPLOAD = int(os.getenv("MAX_UPLOAD_MB", "500")) * 1024 * 1024
 MAX_DOWNLOAD = int(os.getenv("MAX_DOWNLOAD_MB", "1024")) * 1024 * 1024
 TTL = int(os.getenv("FILE_TTL_SECONDS", "3600"))
@@ -41,7 +82,7 @@ try:
 except Exception:
     ENCODERS = ""
 
-app = FastAPI(title="Social Media Media Toolkit", version="4.0.0")
+app = FastAPI(title="Social Media Media Toolkit", version="5.0.0")
 jobs, files, job_procs = {}, {}, {}
 rate = defaultdict(deque)
 
@@ -173,7 +214,8 @@ def rednote_adapter(url):
         check_ssrf(url)
         req = urllib.request.Request(url, headers={
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            **({"Cookie": _ch} if (_ch := cookie_header_for("xiaohongshu")) else {})})
         with urllib.request.urlopen(req, timeout=25) as r:
             html = r.read(3_000_000).decode("utf-8", "ignore")
             out["http_status"] = r.status
@@ -278,7 +320,7 @@ threading.Thread(target=cleanup,daemon=True).start()
 @app.get("/api/health")
 def health():
     return {"status":"ok","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
-            "yt_dlp":_ytdlp_version(),"max_upload_mb":MAX_UPLOAD//1024//1024}
+            "yt_dlp":_ytdlp_version(),"max_upload_mb":MAX_UPLOAD//1024//1024,"owner_cookies_configured":bool(COOKIES_PATH)}
 
 def _ytdlp_version():
     try:
