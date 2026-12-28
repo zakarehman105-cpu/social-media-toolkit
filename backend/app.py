@@ -59,8 +59,10 @@ class SecurityHeaders(BaseHTTPMiddleware):
         r.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
         return r
 
-app = FastAPI(title="Social Media Media Toolkit", version="8.0.0")
+app = FastAPI(title="Social Media Media Toolkit", version="9.0.0")
 app.add_middleware(SecurityHeaders)
+from fastapi.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 jobs, files, job_procs = {}, {}, {}
 JOB_SEMAPHORE = threading.Semaphore(2)
 rate = defaultdict(deque)
@@ -350,7 +352,7 @@ threading.Thread(target=cleanup,daemon=True).start()
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok","version":"8.0.0","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
+    return {"status":"ok","version":"9.0.0","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
             "yt_dlp":_ytdlp_version(),"max_upload_mb":MAX_UPLOAD//1024//1024}
 
 def _ytdlp_version():

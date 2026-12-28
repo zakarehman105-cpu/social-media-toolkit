@@ -104,3 +104,12 @@ inspector bit-depth/HDR fields, security headers (nosniff, frame-deny,
 referrer/permissions policy), max-2 concurrent jobs guard, version in
 health. Suite 46/46. Target-size is an estimate (single-pass bitrate),
 actual size always reported and verified.
+
+## v9 — SEO foundation (28 Dec 2026)
+Canonical, robots meta, Open Graph/Twitter, WebApplication JSON-LD (truthful,
+no fake ratings), favicon, robots.txt (API disallowed), sitemap.xml,
+privacy + terms/copyright pages (draft, legal review noted), gzip.
+Brand note: "MediaKit" is a generic name with press-kit/marketing ambiguity;
+descriptive title/positioning distinguishes the downloader. No domain
+purchase without owner approval. Search Console/Bing verification requires
+owner account access — not claimed. Keyword volumes not fabricated.
