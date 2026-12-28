@@ -39,3 +39,22 @@
 
 ## Unknowns
 - Real search volumes, indexing status, field Core Web Vitals, browser-side fetch viability.
+
+## Search Console verification plan (28 Dec 2026)
+- Method: URL-prefix property https://mediakit-qntv.onrender.com/ — possible WITHOUT
+  custom domain (domain property needs DNS, impossible on onrender subdomain).
+- Verification: HTML meta tag (google-site-verification) added to homepage head,
+  deployed, then Verify clicked in owner's Google account. No password/OTP shared.
+- After: submit sitemap.xml, check processing status, URL-inspect /, /rednote.html,
+  /bilibili.html; record indexing state honestly (submission != indexing).
+- Bing: import from Search Console (easiest) or msvalidate.01 meta tag.
+
+## 30-day plan (evidence-based, no ranking promises)
+W1: verify GSC+Bing, sitemap, inspect pages. Success: verified + sitemap Success status.
+W2: baseline impressions/queries (even if zero). Fix any crawl/canonical issue found.
+W3: improve titles/meta only where CTR data exists; internal links; speed check.
+W4: first data review; decide next pages from real queries, not guesses.
+## 90-day strategy
+Days 31-60: expand only clusters with impressions; troubleshooting content from real errors.
+Days 61-90: outreach/directories legitimately; revisit custom domain decision with data;
+monthly report: impressions, clicks, CTR, position, indexed pages, download success rate.
