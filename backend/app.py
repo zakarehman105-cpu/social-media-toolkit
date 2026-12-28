@@ -352,7 +352,7 @@ threading.Thread(target=cleanup,daemon=True).start()
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok","version":"9.0.0","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
+    return {"status":"ok","version":"9.1.0","ffmpeg":bool(shutil.which("ffmpeg")),"ffprobe":bool(shutil.which("ffprobe")),
             "yt_dlp":_ytdlp_version(),"max_upload_mb":MAX_UPLOAD//1024//1024}
 
 def _ytdlp_version():

@@ -107,9 +107,9 @@ check("RedNote resolved to post URL", "discovery/item/" in str(body.get("resolve
 run_op("audio trim 1-3s mp3",{"operation":"audio","format":"mp3","start":1,"end":3},".mp3")
 run_op("compress target 0.2MB",{"operation":"compress","format":"mp4","target_mb":0.2},".mp4")
 h=c.get("/api/health"); check("security headers", h.headers.get("x-content-type-options")=="nosniff")
-check("version in health", h.json().get("version")=="9.0.0")
+check("version in health", h.json().get("version")=="9.1.0")
 
-for path,needle in [("/robots.txt","Sitemap:"),("/sitemap.xml","<urlset"),("/privacy.html","Privacy Policy"),("/terms.html","Copyright"),("/","canonical"),("/favicon.svg","<svg")]:
+for path,needle in [("/robots.txt","Sitemap:"),("/sitemap.xml","<urlset"),("/privacy.html","Privacy Policy"),("/terms.html","Copyright"),("/","canonical"),("/favicon.svg","<svg"),("/rednote.html","RedNote"),("/bilibili.html","Bilibili")]:
     r=c.get(path); check(f"SEO {path}", r.status_code==200 and needle in r.text)
 
 failed=[n for n,ok,_ in results if not ok]
