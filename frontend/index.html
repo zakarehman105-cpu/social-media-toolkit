@@ -45,18 +45,18 @@
 <input id="platformSearch" type="search" placeholder="Search platforms — try Bilibili, RedNote, Douyin…" style="width:100%;margin-bottom:1rem" aria-label="Search platforms"><div id="platformGrid"></div></section>
 
 <section><h2>Quick-access tools</h2><div class="grid tools">
-<a class="tool" href="#downloader"><b>⬇ Video Downloader</b><span>Real quality options from the source</span></a>
-<a class="tool" href="#studio" data-tool="audio"><b>♫ Audio Extractor</b><span>MP3 · WAV · AAC · M4A · FLAC · Opus · OGG · Original</span></a>
-<a class="tool" href="#studio" data-tool="trim"><b>✂ Video Trimmer</b><span>Timeline, precise timestamps, segment preview</span></a>
-<a class="tool" href="#studio" data-tool="thumbnail"><b>▣ Thumbnail Extractor</b><span>Real frames, genuine dimensions</span></a>
-<a class="tool" href="#studio" data-tool="convert"><b>⇄ Video Converter</b><span>MP4 · WebM · MOV · MKV · AVI</span></a>
-<a class="tool" href="#studio" data-tool="compress"><b>◐ Compressor</b><span>Presets, resolution, bitrate control</span></a>
+<a class="tool" href="#downloader"><b><span class="tool-ico" aria-hidden="true">⬇</span> Video Downloader</b><span>Real quality options from the source</span></a>
+<a class="tool" href="#studio" data-tool="audio"><b><span class="tool-ico" aria-hidden="true">♫</span> Audio Extractor</b><span>MP3 · WAV · AAC · M4A · FLAC · Opus · OGG · Original</span></a>
+<a class="tool" href="#studio" data-tool="trim"><b><span class="tool-ico" aria-hidden="true">✂</span> Video Trimmer</b><span>Timeline, precise timestamps, segment preview</span></a>
+<a class="tool" href="#studio" data-tool="thumbnail"><b><span class="tool-ico" aria-hidden="true">▣</span> Thumbnail Extractor</b><span>Real frames, genuine dimensions</span></a>
+<a class="tool" href="#studio" data-tool="convert"><b><span class="tool-ico" aria-hidden="true">⇄</span> Video Converter</b><span>MP4 · WebM · MOV · MKV · AVI</span></a>
+<a class="tool" href="#studio" data-tool="compress"><b><span class="tool-ico" aria-hidden="true">◐</span> Compressor</b><span>Presets, resolution, bitrate control</span></a>
 </div></section>
 
 <section id="studio"><h2>Media Studio — your files</h2>
 <p class="sub">Upload once, then use every tool on it. Files are processed on the server and auto-deleted after one hour.</p>
 <label id="drop" class="drop"><input id="fileInput" type="file" accept="video/*,audio/*" hidden>
-<b>Drop a video or audio file here, or click to upload</b><span id="dropHint">MP4, MOV, MKV, WebM, AVI, MP3, WAV, M4A, FLAC…</span></label>
+<span class="drop-ico" aria-hidden="true">⬆</span><b>Drop a video or audio file here, or click to upload</b><span id="dropHint">MP4, MOV, MKV, WebM, AVI, MP3, WAV, M4A, FLAC…</span></label>
 <div id="uploadStatus" class="status" role="status"></div>
 <div id="studioBody" class="hidden">
 <video id="player" controls playsinline></video>
@@ -119,5 +119,10 @@
 
 <section><h2>Privacy</h2><p class="sub">No accounts, no tracking, no testimonials, no fake statistics. Uploads and results live in temporary server storage with automatic cleanup. API keys, if you configure any integrations, stay on the server — never in frontend code.</p></section>
 </main>
-<footer>MediaKit — download only media you own or are authorized to download. Respect creators and platform terms.</footer>
-<script src="app.js"></script><footer class="fine" style="text-align:center;padding:2rem 1rem"><a href="rednote.html">RedNote guide</a> · <a href="bilibili.html">Bilibili guide</a> · <a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms &amp; Copyright</a> · Only download media you own or are authorized to download.</footer></body></html>
+<footer class="site-footer"><div class="footer-grid">
+<div><b class="footer-brand">◧ MediaKit</b><p>Real processing, honest quality, no fake buttons. Download only media you own or are authorized to download. Respect creators and platform terms.</p></div>
+<nav aria-label="Tools"><h3>Tools</h3><a href="#downloader">Video Downloader</a><a href="#studio">Media Studio</a><a href="#platforms">Platforms</a><a href="#faq">FAQ</a></nav>
+<nav aria-label="Guides"><h3>Platform guides</h3><a href="rednote.html">RedNote guide</a><a href="bilibili.html">Bilibili guide</a><a href="#platforms">All platforms</a></nav>
+<nav aria-label="Legal"><h3>Legal</h3><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms &amp; Copyright</a></nav>
+</div><p class="footer-copy">© MediaKit · mediatoolkit.cv · Only download media you own or are authorized to download.</p></footer>
+<script src="app.js"></script></body></html>

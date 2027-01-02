@@ -17,13 +17,24 @@ if(localStorage.getItem("theme")==="light")$("#themeBtn").click();
 
 // Platforms (real list from backend)
 let ALL_PLATFORMS=[];
+const PLAT_STYLE={
+ youtube:["#ff3b30","▶"],instagram:["#e1306c","◎"],facebook:["#1877f2","f"],tiktok:["#25f4ee","♪"],
+ x:["#e7e9ea","𝕏"],vimeo:["#1ab7ea","v"],dailymotion:["#0a6cff","d"],reddit:["#ff4500","●"],
+ pinterest:["#e60023","P"],linkedin:["#0a66c2","in"],twitch:["#9146ff","▣"],snapchat:["#f5d90a","◐"],
+ threads:["#c9c9c9","@ "],tumblr:["#5b7fa6","t"],likee:["#ff5c8a","♥"],rumble:["#85c742","▶"],
+ odysee:["#ef1970","◉"],xiaohongshu:["#a855f7","✎"],bilibili:["#00b5e5","▦"],douyin:["#fe2c55","♪"],
+ kuaishou:["#ff7a1a","◑"],weibo:["#e6162d","◍"],"wechat-channels":["#07c160","✉"],xigua:["#ff4d4f","◒"],
+ haokan:["#3b82f6","▶"],"tencent-video":["#ff8a00","▶"],iqiyi:["#00c853","i"],youku:["#29b6f6","y"],
+ "mango-tv":["#ffb300","M"],acfun:["#fd4c5d","A"],huya:["#ff8f00","H"],douyu:["#ff5d23","D"],
+ upload:["#f59e0b","⬆"],direct:["#22c7a9","⬇"]};
 function renderPlatforms(filter=""){
   const groups={};ALL_PLATFORMS.filter(p=>p.name.toLowerCase().includes(filter.toLowerCase()))
     .forEach(p=>{(groups[p.region]=groups[p.region]||[]).push(p)});
   $("#platformGrid").innerHTML=Object.entries(groups).map(([region,ps])=>
    `<h3>${region} platforms (${ps.length})</h3><div class="grid">${ps.map(p=>{
      const caps=p.capabilities||{};const badge=(k,label)=>`<span class="badge ${caps[k]?"on":"off"}">${label}</span>`;
-     return `<div class="plat"><b>${p.name}</b><span>${p.auth||""}</span>
+     const [acc,ico]=PLAT_STYLE[p.id]||["#f59e0b","▶"];
+     return `<div class="plat" style="--plat:${acc}"><b><span class="plat-ico" aria-hidden="true">${ico}</span>${p.name}</b><span>${p.auth||""}</span>
      <span>${badge("metadata","Info")}${badge("download","Download")}${badge("quality","Quality")}${badge("audio","Audio")}${badge("thumbnail","Thumbnail")}</span></div>`}).join("")}</div>`).join("")
    ||"<p class='fine'>No platform matches that search.</p>"}
 api("/api/platforms").then(d=>{ALL_PLATFORMS=d.platforms;renderPlatforms()})
@@ -43,7 +54,7 @@ let lastUrl="",lastFormats=[];
 $("#analyzeBtn").onclick=async()=>{
   const url=$("#urlInput").value.trim(),st=$("#analyzeStatus"),box=$("#result");
   if(!url)return setStatus(st,"Paste a media URL first.","err");
-  $("#analyzeBtn").disabled=true;box.classList.add("hidden");setStatus(st,"Analyzing — checking the platform and its real formats…");
+  const ab=$("#analyzeBtn");ab.disabled=true;ab.dataset.label=ab.textContent;ab.innerHTML='<span class="spinner" aria-hidden="true"></span>Analyzing…';box.classList.add("hidden");setStatus(st,"Analyzing — checking the platform and its real formats…");
   try{const d=await api("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})},150000);
     lastFormats=d.formats||[];
     lastUrl=url;setStatus(st,`Found on ${d.platform}.`,"ok");
@@ -72,7 +83,7 @@ $("#analyzeBtn").onclick=async()=>{
        `<figure><img src="${t.url}" alt=""><figcaption class="fine">${t.label||""} ·
        <a href="/api/thumbnail-proxy?url=${encodeURIComponent(t.url)}">Download</a></figcaption></figure>`).join("")}</div>`;
       box.classList.remove("hidden")}}
-  $("#analyzeBtn").disabled=false};
+  const ab2=$("#analyzeBtn");ab2.disabled=false;ab2.textContent=ab2.dataset.label||"Analyze URL"};
 $("#urlInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("#analyzeBtn").click()});
 
 async function pollJob(jobId,{statusEl,barWrap,bar,resultEl}){
