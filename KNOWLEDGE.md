@@ -58,3 +58,27 @@ W4: first data review; decide next pages from real queries, not guesses.
 Days 31-60: expand only clusters with impressions; troubleshooting content from real errors.
 Days 61-90: outreach/directories legitimately; revisit custom domain decision with data;
 monthly report: impressions, clicks, CTR, position, indexed pages, download success rate.
+
+## Search Console record (28 Dec 2026)
+- URL-prefix property verified via HTML meta tag (owner: zaka rehman). COMPLETED AND VERIFIED.
+- Sitemap first submit: "Couldn't fetch", 0 pages (cold-start timeout suspected; sitemap
+  independently verified 200/valid/fast when warm). Resubmit: Status Success, 5 discovered.
+- Homepage + rednote.html: Discovered - currently not indexed. bilibili.html: unknown to
+  Google at inspection time. Request indexing: daily quota exceeded (all 3) — retry next day.
+- Indexing is NOT claimed. Next: recheck in 2-3 days, request indexing when quota resets.
+
+## Indexing check 30 Dec 2026
+- Performance: 0 clicks / 0 impressions. Homepage crawl 28 Dec: Server error (5xx).
+- Request indexing rejected x3 (live test 5xx, then "Blocked by robots.txt"/noindex
+  detected). Independently verified live: robots.txt Allow:/, meta index,follow,
+  Googlebot UA gets 200. Conclusion: cold-start failures during Google fetch are the
+  blocker, not site config. Sitemap resubmitted 30 Dec, status still Couldn't fetch.
+- Fix options: keep-alive ping (free) vs paid always-on instance (owner approval).
+
+## Domain + v10 (2 Jan 2027)
+- User bought mediatoolkit.cv (ola.cv, 1 year, renews 1 Jan 2028). DNS: CNAME @ and www -> mediakit-qntv.onrender.com; TXT google-site-verification added. Render: both domains Verified, www redirects to root, https://mediatoolkit.cv live 200.
+- Canonical/OG/JSON-LD/robots/sitemap updated to mediatoolkit.cv (commit 1c0e479).
+- Search Console domain property sc-domain:mediatoolkit.cv ownership verified via DNS TXT 2 Jan 2027; sitemap submitted, status Success, 5 discovered; homepage indexing requested (priority crawl queue). Indexing NOT yet confirmed — submission is not indexing.
+- v10.0.0 (commit 3437813): audit found ydl_opts never called, Bilibili download branch missing, RedNote streams discarded, silent /best downgrade to 360p, no JS runtime/impersonation, registry-only rejection, unbounded analyze. All fixed + gallery-dl image fallback, Deno in Dockerfile, 60/60 tests. Live: Streamable now works; YouTube still 0 formats (datacenter IP block confirmed after best legitimate attempt; no cookies/proxy per user rule).
+- Repo research: gallery-dl adopted, aria2/bgutil/lux test-only, cobalt/Instaloader/you-get rejected (duplicate/login/dormant). No repo fixes IP blocks or ranking.
+- Spin-down still open: static-frontend split (free, recommended) vs keep-alive ping vs paid always-on — user choice pending.
