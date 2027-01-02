@@ -43,7 +43,7 @@ a.dl{display:inline-block;background:var(--accent2);color:#fff;padding:.75rem 1.
 .badge.off{opacity:.45;text-decoration:line-through}
 
 /* === Cinematic hero (CSS only, no images/fonts) === */
-.hero{position:relative;text-align:center;padding:5.5rem 5vw 4.5rem;margin:0 calc(50% - 50vw);overflow:hidden;isolation:isolate;
+.hero{position:relative;text-align:center;padding:3.2rem 5vw 3rem;margin:0 calc(50% - 50vw);overflow:hidden;isolation:isolate;
 background:
  radial-gradient(900px 520px at 12% -10%,rgba(255,176,84,.16),transparent 55%),
  radial-gradient(1100px 700px at 85% 110%,rgba(43,90,200,.28),transparent 60%),
@@ -65,7 +65,7 @@ html[data-theme=light] .bokeh{opacity:.32}
 .hero-grain{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,transparent 55%,rgba(0,0,0,.5) 100%)}
 html[data-theme=light] .hero-grain{background:radial-gradient(120% 90% at 50% 40%,transparent 60%,rgba(30,50,100,.14) 100%)}
 .hero-inner{position:relative;max-width:920px;margin:auto;will-change:transform}
-.hero h1{font-family:"Arial Narrow","Helvetica Neue Condensed",system-ui,sans-serif;font-weight:800;letter-spacing:.01em;text-transform:uppercase;font-size:clamp(2.4rem,6.5vw,4.6rem);text-shadow:0 6px 34px rgba(0,0,0,.55)}
+.hero h1{font-family:"Arial Narrow","Helvetica Neue Condensed",system-ui,sans-serif;font-weight:800;letter-spacing:.01em;text-transform:uppercase;font-size:clamp(2.2rem,5.2vw,3.8rem);text-shadow:0 6px 34px rgba(0,0,0,.55)}
 html[data-theme=light] .hero h1{text-shadow:none}
 .hero .eyebrow{color:#ffb054}
 html[data-theme=light] .hero .eyebrow{color:#b45309}
@@ -99,3 +99,5 @@ html[data-theme=light] .tl-track{background:rgba(60,100,190,.22)}
 .hero .fine{max-width:760px;margin:.7rem auto 0}
 @media(max-width:640px){.hero{padding:3.2rem 4vw 3rem}.hero-panel{padding:.8rem}.format-chips span{font-size:.66rem;padding:.26rem .5rem}.bokeh{filter:blur(18px)}}
 @media(prefers-reduced-motion:reduce){.hero #analyzeBtn,.hero #pasteBtn{transition:none}html{scroll-behavior:auto}}
+
+html,body{overflow-x:hidden}
