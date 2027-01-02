@@ -20,15 +20,25 @@
 <button id="themeBtn" class="ghost" aria-label="Toggle theme">☀ Light</button></header>
 
 <main id="top">
-<section class="hero"><p class="eyebrow">REAL PROCESSING · HONEST QUALITY · NO FAKE BUTTONS</p>
+<section class="hero" id="hero">
+<div class="hero-scene" aria-hidden="true"><span class="bokeh b1"></span><span class="bokeh b2"></span><span class="bokeh b3"></span><span class="bokeh b4"></span><span class="bokeh b5"></span><span class="bokeh b6"></span><span class="hero-grain"></span></div>
+<div class="hero-inner">
+<p class="eyebrow">REAL PROCESSING · HONEST QUALITY · NO FAKE BUTTONS</p>
 <h1>Every media tool you need,<br>in one place.</h1>
 <p class="sub">Paste a public media URL you are authorized to download, or upload your own file. Extract audio, trim frame-accurately, convert, compress and pull thumbnails — with the actual formats and resolutions the source really offers.</p>
+<div class="hero-panel">
 <div class="urlbox" id="downloader">
 <input id="urlInput" type="url" placeholder="Paste YouTube, TikTok, Bilibili, RedNote, Douyin, Instagram… or direct media URL" aria-label="Media URL">
 <button id="pasteBtn" class="ghost">Paste</button><button id="analyzeBtn" class="primary">Analyze URL</button></div>
+<div class="hero-decor" aria-hidden="true">
+<div class="format-chips"><span>MP4</span><span>WEBM</span><span>MP3</span><span>FLAC</span><span>1080p</span><span>4K</span><span>H.264</span><span>AV1</span></div>
+<div class="timeline"><span class="tl-track"></span><span class="tl-fill"></span><span class="tl-playhead"></span><span class="tl-tick" style="left:12%"></span><span class="tl-tick" style="left:34%"></span><span class="tl-tick" style="left:58%"></span><span class="tl-tick" style="left:82%"></span></div>
+</div>
+</div>
 <p class="fine">Only download media you own or are legally authorized to download. Private, login-walled and DRM-protected content is refused — never bypassed.</p>
 <div id="analyzeStatus" class="status" role="status"></div>
 <div id="result" class="card hidden"></div>
+</div>
 </section>
 
 <section id="platforms"><h2>Platform compatibility</h2><p class="sub">Detection is automatic. Availability depends on the platform and the individual post — if a platform blocks a download, you get a clear explanation, not a fake link.</p>

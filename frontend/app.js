@@ -161,3 +161,18 @@ $$(".run").forEach(btn=>btn.onclick=async()=>{
     await pollJob(job_id,{statusEl:$("#jobStatus"),barWrap:$("#progressWrap"),bar:$("#progressBar"),resultEl:$("#jobResult")});
   }catch(e){setStatus($("#jobStatus"),e.message,"err")}
   btn.disabled=false});
+
+// Cinematic hero parallax (background 0.3x, panel 0.6x, text 1x); off for reduced motion
+(function(){
+  const hero=document.querySelector(".hero");if(!hero)return;
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  const scene=hero.querySelector(".hero-scene"),panel=hero.querySelector(".hero-panel"),inner=hero.querySelector(".hero-inner");
+  let ticking=false;
+  function update(){ticking=false;const y=window.scrollY;
+    if(y>hero.offsetHeight+200)return;
+    if(scene)scene.style.transform=`translate3d(0,${y*0.3}px,0)`;
+    if(panel)panel.style.transform=`translate3d(0,${y*0.08}px,0)`;
+    if(inner)inner.style.transform=`translate3d(0,${y*0.0}px,0)`}
+  window.addEventListener("scroll",()=>{if(!ticking){ticking=true;requestAnimationFrame(update)}},{passive:true});
+  update();
+})();
