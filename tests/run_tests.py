@@ -105,9 +105,17 @@ check("RedNote short link not 'unsupported'", "Unsupported URL" not in str(body.
 check("RedNote resolved to post URL", "discovery/item/" in str(body.get("resolved_url","")), str(body.get("resolved_url"))[:120])
 
 run_op("audio trim 1-3s mp3",{"operation":"audio","format":"mp3","start":1,"end":3},".mp3")
-run_op("compress target 0.2MB",{"operation":"compress","format":"mp4","target_mb":0.2},".mp4")
+j=run_op("compress target 0.2MB",{"operation":"compress","format":"mp4","target_mb":0.2},".mp4")
+check("compress target size honored", j["result"]["size"] < 0.45*1024*1024, str(j["result"]["size"]))
+j=run_op("convert no upscale 2160p request",{"operation":"convert","format":"mp4","height":2160},".mp4")
+check("never upscales", j["result"]["metadata"]["video"]["width"]==1280 and j["result"]["metadata"]["video"]["height"]==720,
+      str(j["result"]["metadata"]["video"]))
+d=c.post("/api/detect",json={"url":"https://vt.tiktok.com/abc/"}).json()
+check("detect vt.tiktok.com", d.get("id")=="tiktok", str(d.get("id")))
+d=c.post("/api/detect",json={"url":"https://videos.example.org/watch/1"}).json()
+check("unknown host generic attempt", d.get("supported") is True and d.get("extractor")=="generic", str(d)[:120])
 h=c.get("/api/health"); check("security headers", h.headers.get("x-content-type-options")=="nosniff")
-check("version in health", h.json().get("version")=="9.1.0")
+check("version in health", h.json().get("version")=="10.0.0")
 
 for path,needle in [("/robots.txt","Sitemap:"),("/sitemap.xml","<urlset"),("/privacy.html","Privacy Policy"),("/terms.html","Copyright"),("/","canonical"),("/favicon.svg","<svg"),("/rednote.html","RedNote"),("/bilibili.html","Bilibili")]:
     r=c.get(path); check(f"SEO {path}", r.status_code==200 and needle in r.text)

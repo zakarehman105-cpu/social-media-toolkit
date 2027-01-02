@@ -113,3 +113,38 @@ Brand note: "MediaKit" is a generic name with press-kit/marketing ambiguity;
 descriptive title/positioning distinguishes the downloader. No domain
 purchase without owner approval. Search Console/Bing verification requires
 owner account access — not claimed. Keyword volumes not fabricated.
+
+## v10 — quality/reliability fixes (2 Jan 2027)
+- yt-dlp options unified (ydl_opts now actually used by analyze+download):
+  browser UA, player_client extractor args, bounded retries (analyze 1),
+  socket timeouts, 4 concurrent fragments, max_filesize cap, format_sort
+  preferring resolution/fps/bitrate then H.264+AAC compatibility.
+- yt-dlp[default,curl-cffi] + gallery-dl in requirements; Deno JS runtime
+  (pinned v2.5.6) in Dockerfile for YouTube JS challenges.
+- No silent downgrade: format selector has no /best fallback; unavailable
+  selected format fails loudly. Merge to MP4 only for MP4-compatible codecs.
+  Download integrity: .part files excluded, merged output must exist and
+  contain a video stream.
+- Bilibili: download branch for bili-* format IDs (unique per codec),
+  DASH video+best-audio stream-copy merge with Referer/UA headers, AV IDs
+  and multipart (?p=) support, audio info returned by analyze.
+- RedNote: real stream URLs extracted from note.video.media.stream and
+  returned as downloadable formats when the public page serves them.
+- Unknown hosts go to yt-dlp's generic extractor (SSRF checks still apply)
+  instead of registry-only 422. Short links: vt.tiktok.com, tiktok.com/t/,
+  facebook/fb.com /share, instagram /share added.
+- Ranking by short-side/pixels/fps/HDR/bitrate, watermarked variants
+  penalized, dedupe fixed for unknown bitrate. Portrait-aware quality label.
+- Direct media: ranged-GET fallback when HEAD fails; .m3u8/.mpd routed
+  through yt-dlp. Error classification order fixed (DRM, bot/captcha before
+  login). Rate limiter keyed on X-Forwarded-For first IP.
+- Studio: never upscales (portrait-aware, short-side based), FPS never
+  increased, convert default preset High (CRF 18), source audio bitrate
+  preserved, target_mb compress implemented for real (it was previously
+  accepted but unused; single-pass estimate, actual size verified/reported).
+- Image posts: gallery-dl fallback for Instagram/Pinterest/Reddit/Tumblr
+  when no public video stream exists (public only, no cookies).
+- Frontend: AbortController timeouts with clear message (analyze 150s).
+- Suite 60/60. Honest limits unchanged: YouTube/RedNote/Bilibili may still
+  block the Render datacenter IP (bot/login/geo walls are external and are
+  reported as such, never bypassed; no cookies/proxy/credentials used).

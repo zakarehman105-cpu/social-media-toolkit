@@ -2,7 +2,12 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const fmtSize=b=>!b?"—":b>1e9?(b/1e9).toFixed(2)+" GB":b>1e6?(b/1e6).toFixed(1)+" MB":Math.round(b/1e3)+" KB";
 const fmtDur=s=>s==null?"—":`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
 function setStatus(el,msg,cls=""){el.textContent=msg;el.className="status "+cls}
-async function api(path,opts={}){const r=await fetch(path,opts);let d=null;try{d=await r.json()}catch(e){}
+async function api(path,opts={},timeoutMs=60000){
+  const ctl=new AbortController();const timer=timeoutMs?setTimeout(()=>ctl.abort(),timeoutMs):null;
+  let r;try{r=await fetch(path,{...opts,signal:ctl.signal})}
+  catch(e){if(e.name==="AbortError")throw new Error("Request timed out — the platform or server took too long to respond. Try again, or upload your own copy.");throw e}
+  finally{if(timer)clearTimeout(timer)}
+  let d=null;try{d=await r.json()}catch(e){}
   if(!r.ok)throw Object.assign(new Error((d&&(d.detail||d.error))||("Request failed ("+r.status+")")),{data:d});return d}
 
 // Theme
@@ -34,12 +39,13 @@ $("#urlInput").addEventListener("input",e=>{clearTimeout(detectTimer);const url=
 // Paste + Analyze
 $("#pasteBtn").onclick=async()=>{try{$("#urlInput").value=await navigator.clipboard.readText();$("#urlInput").focus()}
  catch(e){setStatus($("#analyzeStatus"),"Clipboard access was denied by the browser — paste with Ctrl/Cmd+V instead.","err")}};
-let lastUrl="";
+let lastUrl="",lastFormats=[];
 $("#analyzeBtn").onclick=async()=>{
   const url=$("#urlInput").value.trim(),st=$("#analyzeStatus"),box=$("#result");
   if(!url)return setStatus(st,"Paste a media URL first.","err");
   $("#analyzeBtn").disabled=true;box.classList.add("hidden");setStatus(st,"Analyzing — checking the platform and its real formats…");
-  try{const d=await api("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+  try{const d=await api("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})},150000);
+    lastFormats=d.formats||[];
     lastUrl=url;setStatus(st,`Found on ${d.platform}.`,"ok");
     const rows=d.formats.map((f,i)=>`<tr><td><input type="radio" name="fmt" value="${f.format_id}" ${i===0?"checked":""}></td>
       <td><b>${f.quality||(f.height?f.height+"p":(f.has_video?"Video":"Audio"))}</b> ${f.width?f.width+"×"+f.height:""}${f.fps?" · "+f.fps+" fps":""}</td>
@@ -84,6 +90,7 @@ async function pollJob(jobId,{statusEl,barWrap,bar,resultEl}){
         ${r.width?" · "+r.width+"×"+r.height:""}</p>
         ${/\.(jpg|png|webp)$/.test(r.filename)?`<img class="resultimg" src="${j.download_url}">`:""}
         ${/\.(mp3|wav|aac|m4a|flac|ogg)$/.test(r.filename)?`<audio controls src="${j.download_url}" style="width:100%"></audio>`:""}
+        ${r.note?`<p class="fine">${r.note}</p>`:""}
         ${r.verification?`<p class="fine">${r.verification.ok?"✓ Output verified against source (resolution/duration/audio).":"⚠ Verification: "+r.verification.warnings.join("; ")}</p>`:""}
         <a class="dl" href="${j.download_url}" download>⬇ Download file</a></div>`;return j}
     if(j.status==="error"||j.status==="cancelled"){cancelBtn.remove();setStatus(statusEl,j.error||"Processing failed.","err");throw new Error(j.error)}
@@ -91,7 +98,9 @@ async function pollJob(jobId,{statusEl,barWrap,bar,resultEl}){
 async function runDownload(audioOnly){
   const sel=document.querySelector("input[name=fmt]:checked");
   try{const {job_id}=await api("/api/download-url",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({url:lastUrl,format_id:sel?sel.value:"best",audio_only:audioOnly})});
+    body:JSON.stringify({url:lastUrl,format_id:sel?sel.value:"best",audio_only:audioOnly,
+      vcodec:(lastFormats.find(f=>f.format_id===(sel&&sel.value))||{}).vcodec||null,
+      acodec:(lastFormats.find(f=>f.format_id===(sel&&sel.value))||{}).acodec||null})});
     await pollJob(job_id,{statusEl:$("#dlStatus"),barWrap:$("#dlProg"),bar:$("#dlBar"),resultEl:$("#dlResult")});
   }catch(e){setStatus($("#dlStatus"),e.message,"err")}}
 
@@ -104,7 +113,7 @@ input.onchange=()=>input.files[0]&&upload(input.files[0]);
 async function upload(file){
   const st=$("#uploadStatus");setStatus(st,`Uploading ${file.name} (${fmtSize(file.size)})…`);
   const fd=new FormData();fd.append("file",file);
-  try{const d=await api("/api/upload",{method:"POST",body:fd});fileId=d.file_id;
+  try{const d=await api("/api/upload",{method:"POST",body:fd},0);fileId=d.file_id;
     const m=d.metadata;duration=m.duration||0;fps=(m.video&&m.video.fps)||30;
     $("#player").src=d.preview_url;$("#studioBody").classList.remove("hidden");
     $("#meta").innerHTML=`<b>${d.name}</b><p class="fine">Duration ${fmtDur(m.duration)} · Size ${fmtSize(m.size)} · Container ${m.format||"—"}
