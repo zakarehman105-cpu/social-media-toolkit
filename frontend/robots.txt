@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Sitemap: https://mediakit-qntv.onrender.com/sitemap.xml
+Sitemap: https://mediatoolkit.cv/sitemap.xml
